@@ -1591,6 +1591,7 @@ With `datetime`, a collection id cannot change (`update_collection` with a new i
 | `ENABLE_REDIS_QUEUE` | Enables Redis queue for async item processing | `false` | `true` |
 | `QUEUE_BATCH_SIZE` | Number of items to process in a single batch | `50` | `100` |
 | `QUEUE_FLUSH_INTERVAL` | Maximum seconds to wait before flushing queue (even if batch not full) | `30` | `60` |
+| `QUEUE_DEFERRED_MAX_AGE` | Seconds an item whose STAC schemas can't be downloaded stays queued before the worker moves it to the dead-letter queue, which keeps only its ID (only with `VALIDATE_BEFORE_QUEUE=false`) | `86400` | `3600` |
 | `QUEUE_KEY_PREFIX` | Redis key prefix for queue data | `item_queue` | `stac_queue` |
 | `WORKER_POLL_INTERVAL` | Seconds between worker polls for new items | `1.0` | `0.5` |
 | `WORKER_MAX_THREADS` | Maximum concurrent threads for processing collections | `4` | `8` |

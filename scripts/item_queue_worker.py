@@ -7,6 +7,8 @@ but items within the same collection are processed sequentially.
 Configuration via environment variables (managed by ItemQueueSettings):
     QUEUE_BATCH_SIZE (int): Number of items to trigger a flush (default: 50).
     QUEUE_FLUSH_INTERVAL (int): Seconds before flushing a partial batch (default: 30).
+    QUEUE_DEFERRED_MAX_AGE (int): Seconds an item whose schemas can't be downloaded
+        stays queued before it goes to the dead-letter queue (default: 86400).
     WORKER_POLL_INTERVAL (float): Seconds between poll cycles (default: 1.0).
     WORKER_MAX_THREADS (int): Max concurrent collection flushes (default: 4).
     BACKEND (str): "opensearch" or "elasticsearch" (default: "opensearch").
@@ -23,9 +25,11 @@ from redis.exceptions import LockError
 from stac_fastapi.core.redis_utils import AsyncRedisQueueManager, ItemQueueSettings
 from stac_fastapi.core.utilities import get_bool_env, items_index_is_partitioned
 from stac_fastapi.core.validate import (
+    SchemaFetchTransientError,
     async_validate_batch_with_stac_validator,
     batch_validate_topology,
 )
+from stac_fastapi.sfeos_helpers.database import bulk_item_id_map
 
 logger = logging.getLogger(__name__)
 
@@ -33,11 +37,13 @@ logger = logging.getLogger(__name__)
 class CollectionFlushState:
     """Per-collection state for tracking flush timing and preventing concurrent flushes."""
 
-    __slots__ = ("last_flush_time", "processing")
+    __slots__ = ("last_flush_time", "processing", "deferred")
 
     def __init__(self) -> None:
         self.last_flush_time: float = time.monotonic()
         self.processing: bool = False
+        # Items left queued because their schemas couldn't be downloaded, with when
+        self.deferred: dict[str, float] = {}
 
 
 class ItemQueueWorker:
@@ -77,16 +83,23 @@ class ItemQueueWorker:
         return self._states[collection_id]
 
     @staticmethod
-    def _extract_failed_item_ids(errors: list[dict]) -> set[str]:
+    def _extract_failed_item_ids(
+        errors: list[dict], items: list[dict] | None = None
+    ) -> set[str]:
         """Extract item IDs from bulk_async error responses.
 
         Each error dict has the shape:
             {"<op_type>": {"_id": "item_id|collection_id", ...}}
         where op_type is one of: index, create, update, delete.
 
+        Pass the submitted items so IDs containing "|" map back exactly.
+
         Returns:
             Set of failed item IDs.
         """
+        item_ids = {
+            doc_id: ids[0] for doc_id, ids in bulk_item_id_map(items or []).items()
+        }
         failed: set[str] = set()
         for error in errors:
             for op_type in ("index", "create", "update", "delete"):
@@ -94,7 +107,7 @@ class ItemQueueWorker:
                 if info:
                     doc_id = info.get("_id", "")
                     if doc_id:
-                        failed.add(doc_id.split("|")[0])
+                        failed.add(item_ids.get(doc_id) or doc_id.split("|")[0])
                     break
         return failed
 
@@ -163,6 +176,35 @@ class ItemQueueWorker:
                     lock_lost.set()
                 break
 
+    @staticmethod
+    async def _validate_deferring_unavailable(
+        items: list[dict],
+    ) -> tuple[list[dict], dict[str, list[str]], list[str]]:
+        """STAC-validate items, setting aside those whose schemas can't be downloaded.
+
+        Returns (valid items, errors by message, IDs of items left unvalidated).
+        """
+        try:
+            valid, errors = await async_validate_batch_with_stac_validator(items)
+            return valid, errors, []
+        except SchemaFetchTransientError:
+            pass
+        valid, errors, deferred = [], {}, []
+        for item in items:
+            try:
+                (
+                    item_valid,
+                    item_errors,
+                ) = await async_validate_batch_with_stac_validator([item])
+            except SchemaFetchTransientError as e:
+                logger.warning(f"Item '{item.get('id')}' left queued: {e}")
+                deferred.append(item.get("id"))
+                continue
+            valid.extend(item_valid)
+            for msg, ids in item_errors.items():
+                errors.setdefault(msg, []).extend(ids)
+        return valid, errors, deferred
+
     async def _flush_collection(self, collection_id: str) -> None:
         """Flush pending items for a collection in sequential batches.
 
@@ -206,13 +248,42 @@ class ItemQueueWorker:
 
             batch_size = self.settings.QUEUE_BATCH_SIZE
             batch_num = 0
+            # Deferred items are retried once a flush interval has passed, in every
+            # other batch, so they can't hold back fresh items and a constant stream
+            # of fresh items can't hold back their retry and age check. The map
+            # outlives the flush, so a later flush doesn't retry them sooner; items
+            # re-queued or processed since (no longer recorded in Redis) start fresh
+            deferred = state.deferred
+            for item_id in set(deferred) - await self.queue_manager.get_deferred_ids(
+                collection_id
+            ):
+                del deferred[item_id]
+
+            retry_turn = False
 
             while self.running and not lock_lost.is_set():
-                items = await self.queue_manager.get_pending_items(
-                    collection_id, limit=batch_size
-                )
-                if not items:
-                    break
+                now = time.monotonic()
+                due = sorted(
+                    (
+                        item_id
+                        for item_id, since in deferred.items()
+                        if now - since >= self.settings.QUEUE_FLUSH_INTERVAL
+                    ),
+                    key=deferred.__getitem__,
+                )[:batch_size]
+                retry_turn = bool(due) and not retry_turn
+                if retry_turn:
+                    items = await self.queue_manager.get_items(collection_id, due)
+                    for item_id in set(due) - {item["id"] for item in items}:
+                        del deferred[item_id]
+                    if not items:
+                        continue
+                else:
+                    items = await self.queue_manager.get_pending_items(
+                        collection_id, limit=batch_size, exclude=set(deferred)
+                    )
+                    if not items:
+                        break
 
                 batch_num += 1
 
@@ -229,6 +300,7 @@ class ItemQueueWorker:
                 valid_items = items
                 invalid_item_ids = set()
                 validation_errors: dict[str, list[str]] = {}
+                deferred_ids: list[str] = []
 
                 # Only waste CPU cycles validating here if the web server skipped it
                 if not validate_before_queue:
@@ -237,7 +309,22 @@ class ItemQueueWorker:
                         (
                             valid_items,
                             validation_errors,
-                        ) = await async_validate_batch_with_stac_validator(valid_items)
+                            deferred_ids,
+                        ) = await self._validate_deferring_unavailable(valid_items)
+                        if deferred_ids:
+                            ages = await self.queue_manager.record_deferred(
+                                collection_id, deferred_ids
+                            )
+                            max_age = self.settings.QUEUE_DEFERRED_MAX_AGE
+                            expired = [i for i in deferred_ids if ages[i] >= max_age]
+                            if expired:
+                                validation_errors.setdefault(
+                                    f"STAC schemas unavailable for over {max_age} s", []
+                                ).extend(expired)
+                                deferred_ids = [
+                                    i for i in deferred_ids if ages[i] < max_age
+                                ]
+                        deferred.update(dict.fromkeys(deferred_ids, time.monotonic()))
 
                     # Topology Validation (if enabled) - runs on items that passed STAC validation
                     if get_bool_env("ENABLE_TOPOLOGY_VALIDATION", default=False):
@@ -282,7 +369,7 @@ class ItemQueueWorker:
                         f"Collection '{collection_id}' batch #{batch_num}: All {len(items)} items failed STAC validation. Skipping DB insert."
                     )
                     state.last_flush_time = time.monotonic()
-                    if len(items) < batch_size:
+                    if len(items) < batch_size and not retry_turn:
                         break
                     continue
 
@@ -306,7 +393,9 @@ class ItemQueueWorker:
 
                 # Handle database errors
                 failed_db_ids = (
-                    self._extract_failed_item_ids(errors) if errors else set()
+                    self._extract_failed_item_ids(errors, valid_items)
+                    if errors
+                    else set()
                 )
                 successful_db_ids = [
                     item["id"]
@@ -341,12 +430,14 @@ class ItemQueueWorker:
 
                 logger.info(
                     f"Collection '{collection_id}' batch #{batch_num}: {success} succeeded DB insert, "
-                    f"{len(invalid_item_ids)} failed STAC validation, {len(failed_db_ids)} failed DB insert."
+                    f"{len(invalid_item_ids)} failed STAC validation, {len(failed_db_ids)} failed DB insert, "
+                    f"{len(deferred_ids)} left queued (schema unavailable)."
                 )
 
                 state.last_flush_time = time.monotonic()
 
-                if len(items) < batch_size:
+                # A short retry batch doesn't mean the queue is drained
+                if len(items) < batch_size and not retry_turn:
                     break
 
         except Exception:

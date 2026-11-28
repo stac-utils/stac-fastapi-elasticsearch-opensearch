@@ -15,6 +15,7 @@ try:
     from stac_validator.fast_validator import (
         FastSTACMultiValidationError,
         FastSTACValidationError,
+        SchemaFetchTransientError,
         get_validator,
     )
 except ImportError:
@@ -22,6 +23,10 @@ except ImportError:
     get_validator = None
     FastSTACValidationError = None
     FastSTACMultiValidationError = None
+
+    class SchemaFetchTransientError(RuntimeError):  # type: ignore[no-redef]
+        """Stand-in so callers can catch it without the validator extra."""
+
 
 from stac_pydantic import Collection, Item
 
@@ -96,6 +101,10 @@ def validate_batch_with_stac_validator(
                 invalid_items[err_msg] = []
             invalid_items[err_msg].append(item_id)
 
+        except SchemaFetchTransientError:
+            # A schema host is unreachable: the item was not validated, so it is not invalid
+            raise
+
         except Exception as e:
             err_msg = str(e)
             if err_msg not in invalid_items:
@@ -120,6 +129,7 @@ def validate_stac(
 
     Raises:
         ValueError: If strict STAC validation fails.
+        SchemaFetchTransientError: If a schema can't be downloaded for a transient reason.
     """
     # 1. Pydantic Parsing/Validation Layer
     if isinstance(stac_data, (Item, Collection)):
@@ -169,6 +179,9 @@ def validate_stac(
         except fastjsonschema.JsonSchemaValueException as e:
             item_id = stac_dict.get("id", "unknown_id")
             raise ValueError(f"STAC validation failed for '{item_id}': {str(e)}")
+
+        except SchemaFetchTransientError:
+            raise
 
         except Exception as e:
             item_id = stac_dict.get("id", "unknown_id")

@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 from datetime import datetime as dt_datetime
 from functools import wraps
 from typing import Any, Callable, Literal, cast
@@ -336,6 +337,7 @@ class ItemQueueSettings(BaseSettings):
 
     QUEUE_BATCH_SIZE: int = Field(default=10, gt=0)
     QUEUE_FLUSH_INTERVAL: int = Field(default=30, gt=0)
+    QUEUE_DEFERRED_MAX_AGE: int = Field(default=86400, gt=0)
     QUEUE_KEY_PREFIX: str = "item_queue"
     WORKER_POLL_INTERVAL: float = Field(default=1.0, gt=0)
     WORKER_MAX_THREADS: int = Field(default=4, gt=0)
@@ -439,6 +441,38 @@ class AsyncRedisQueueManager:
         """Get Redis key for set of collections with pending items."""
         return f"{self.queue_settings.QUEUE_KEY_PREFIX}:collections"
 
+    def _get_deferred_key(self, collection_id: str) -> str:
+        """Get Redis key for when each item was first left queued unvalidated."""
+        return f"{self.queue_settings.QUEUE_KEY_PREFIX}:{collection_id}:deferred"
+
+    async def get_deferred_ids(self, collection_id: str) -> set[str]:
+        """Get the IDs of items currently left queued unvalidated."""
+        ids = await self.redis.hkeys(self._get_deferred_key(collection_id))
+        return {i.decode() if isinstance(i, bytes) else i for i in ids}
+
+    async def record_deferred(
+        self, collection_id: str, item_ids: list[str]
+    ) -> dict[str, float]:
+        """Record when items were first left queued unvalidated, keeping earlier times.
+
+        Args:
+            collection_id: The collection identifier.
+            item_ids: IDs of items left queued because their schemas were unavailable.
+
+        Returns:
+            Seconds since each item was first left queued.
+        """
+        deferred_key = self._get_deferred_key(collection_id)
+        now = time.time()
+        pipe: Pipeline = self.redis.pipeline(transaction=True)
+        for item_id in item_ids:
+            pipe.hsetnx(deferred_key, item_id, now)
+        pipe.hmget(deferred_key, item_ids)
+        results = await pipe.execute()
+        return {
+            item_id: now - float(since) for item_id, since in zip(item_ids, results[-1])
+        }
+
     async def queue_items(self, collection_id: str, items: dict | list[dict]) -> int:
         """Queue one or more items for a collection. Deduplicates by item ID.
 
@@ -480,6 +514,7 @@ class AsyncRedisQueueManager:
             pipe.hset(data_key, mapping=data_mapping)
             pipe.zadd(zset_key, zset_mapping)
             pipe.zcard(zset_key)
+            pipe.hdel(self._get_deferred_key(collection_id), *data_mapping)
             results = await pipe.execute()
 
             queue_length = results[3]
@@ -497,13 +532,18 @@ class AsyncRedisQueueManager:
         return list(await self.redis.smembers(self._get_collections_set_key()))
 
     async def get_pending_items(
-        self, collection_id: str, limit: int | None = None
+        self,
+        collection_id: str,
+        limit: int | None = None,
+        exclude: set[str] | None = None,
     ) -> list[dict]:
         """Get pending items from the queue ordered by primary datetime (ascending).
 
         Args:
             collection_id: The collection identifier.
             limit: Maximum number of items to return. If None, returns all.
+            exclude: IDs to skip without reading their payloads; they don't count
+                toward the limit.
 
         Returns:
             List of item dicts ordered by primary datetime.
@@ -511,15 +551,26 @@ class AsyncRedisQueueManager:
         zset_key = self._get_zset_key(collection_id)
         data_key = self._get_data_key(collection_id)
 
+        exclude = exclude or set()
         if limit is None:
             item_ids = await self.redis.zrange(zset_key, 0, -1)
         else:
-            item_ids = await self.redis.zrange(zset_key, 0, limit - 1)
+            item_ids = await self.redis.zrange(zset_key, 0, limit + len(exclude) - 1)
+        item_ids = [item_id for item_id in item_ids if item_id not in exclude][:limit]
 
         if not item_ids:
             return []
 
         items_json = await self.redis.hmget(data_key, *item_ids)
+        return [json.loads(item_json) for item_json in items_json if item_json]
+
+    async def get_items(self, collection_id: str, item_ids: list[str]) -> list[dict]:
+        """Get queued items by ID, in the given order, skipping any no longer queued."""
+        if not item_ids:
+            return []
+        items_json = await self.redis.hmget(
+            self._get_data_key(collection_id), *item_ids
+        )
         return [json.loads(item_json) for item_json in items_json if item_json]
 
     async def get_pending_item_ids(
@@ -563,10 +614,13 @@ class AsyncRedisQueueManager:
         zset_key = self._get_zset_key(collection_id)
         data_key = self._get_data_key(collection_id)
 
+        deferred_key = self._get_deferred_key(collection_id)
+
         pipe: Pipeline = self.redis.pipeline(transaction=True)
         pipe.zrem(zset_key, *item_ids)
         pipe.hdel(data_key, *item_ids)
         pipe.zcard(zset_key)
+        pipe.hdel(deferred_key, *item_ids)
         results = await pipe.execute()
 
         remaining = results[2]
@@ -574,7 +628,7 @@ class AsyncRedisQueueManager:
         if remaining == 0:
             pipe = self.redis.pipeline(transaction=True)
             pipe.srem(self._get_collections_set_key(), collection_id)
-            pipe.delete(data_key)
+            pipe.delete(data_key, deferred_key)
             await pipe.execute()
 
         return remaining
@@ -592,10 +646,13 @@ class AsyncRedisQueueManager:
         zset_key = self._get_zset_key(collection_id)
         data_key = self._get_data_key(collection_id)
 
+        deferred_key = self._get_deferred_key(collection_id)
+
         pipe: Pipeline = self.redis.pipeline(transaction=True)
         pipe.zrem(zset_key, item_id)
         pipe.hdel(data_key, item_id)
         pipe.zcard(zset_key)
+        pipe.hdel(deferred_key, item_id)
         results = await pipe.execute()
 
         removed = results[0]
@@ -603,7 +660,7 @@ class AsyncRedisQueueManager:
         if results[2] == 0:
             pipe = self.redis.pipeline(transaction=True)
             pipe.srem(self._get_collections_set_key(), collection_id)
-            pipe.delete(data_key)
+            pipe.delete(data_key, deferred_key)
             await pipe.execute()
 
         return removed > 0

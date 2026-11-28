@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Changed
+
+- With `ENABLE_STAC_VALIDATOR=true`, a write validated during the request whose STAC schemas can't be downloaded for a transient reason (timeout, connection error, HTTP 408, 429 or 5xx from the schema host) returns `503` and writes nothing. That covers item and collection create, update and patch under `/collections`, FeatureCollection `POST /collections/{collection_id}/items` and `bulk_items`, in both `RAISE_ON_BULK_ERROR` modes. These writes used to return `400 Invalid item` or file every item as invalid, so clients that don't retry a `400` dropped them. Writes deferred to the Redis queue (`VALIDATE_BEFORE_QUEUE=false`) still get `202`. When the queue worker can't download an item's schemas, it leaves that item queued for a later flush and keeps writing the items around and behind it, instead of moving the item to the dead-letter queue, which keeps only its ID. The worker retries such an item once per `QUEUE_FLUSH_INTERVAL`, across flushes, in every other batch, so fresh items keep flowing and a steady stream of them can't postpone the retry. An item still unavailable after `QUEUE_DEFERRED_MAX_AGE` seconds (default one day) goes to the dead-letter queue, as an invalid item does: only its ID is kept, so the sender, which got 202, has to resend it. The worker also maps bulk errors for item IDs containing `|` back to the right item. As before, a base schema that returns 404 or another 4xx is reported as invalid data, and an extension schema that does is skipped. The `validator` extra now requires `stac-valid>=4.8.0,<4.9`, the first release that raises `SchemaFetchTransientError` for these failures.
+
 ## [v8.4.0] - 2026-11-25
 
 ### Added
