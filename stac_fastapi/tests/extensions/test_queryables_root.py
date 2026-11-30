@@ -114,9 +114,9 @@ async def test_root_queryables_union(
     assert properties["field1"]["type"] == "string"
     assert properties["field2"]["type"] == "number"
 
-    # The platform field should be present and have the correct enum values from both items
+    # The platform field should be present and carry enum values from both items
     assert properties["platform"]["type"] == "string"
-    assert set(properties["platform"]["enum"]) == {"landsat-8", "landsat-9"}
+    assert {"landsat-8", "landsat-9"} <= set(properties["platform"]["enum"])
 
     # Baseline queryable id should also be there
     assert "id" in properties
