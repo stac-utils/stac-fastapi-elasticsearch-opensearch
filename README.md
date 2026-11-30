@@ -1192,6 +1192,10 @@ If validation fails, you'll receive a detailed error response:
 }
 ```
 
+#### Schema Host Unavailable
+
+The validator downloads STAC schemas when validating. If a schema can't be downloaded for a transient reason (a connection error, a timeout, or HTTP 408, 429 or 5xx from the schema host), a validated write returns `503` and writes nothing — it may succeed on a later retry. A `404` or another 4xx still means invalid data and returns `400`. Without the validator extra, or with `ENABLE_STAC_VALIDATOR=false`, schemas are never fetched and this can't happen.
+
 #### Performance Considerations
 
 - **Pydantic validation** Very fast and always enabled
@@ -1208,6 +1212,7 @@ When using the Redis queue (`ENABLE_REDIS_QUEUE=true`), you can control when val
 - **`VALIDATE_BEFORE_QUEUE=false`**: Skips validation on the API thread and lets the background worker validate items. This maximizes API throughput but delays error detection.
   - Use this for high-throughput scenarios where you can tolerate delayed validation
   - The worker will still validate and move invalid items to the Dead Letter Queue (DLQ)
+  - An item whose schemas can't be downloaded stays queued instead: the worker retries it once per `QUEUE_FLUSH_INTERVAL` and moves it to the DLQ only after `QUEUE_DEFERRED_MAX_AGE` seconds (default one day). The DLQ keeps only item IDs, so a sender that got `202` has to resend a DLQ'd item
 
 **Example: Enable high-throughput mode with deferred validation**
 ```bash
