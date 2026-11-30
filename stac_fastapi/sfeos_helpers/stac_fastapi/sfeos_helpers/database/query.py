@@ -297,6 +297,24 @@ def _serialize_coordinates(coords: Any) -> Any:
         return coords
 
 
+def _build_shape(geom: dict) -> dict:
+    """Build the ``shape`` of a geo_shape query from a GeoJSON geometry dict.
+
+    ``GeometryCollection`` has no ``coordinates`` member: its parts live in
+    ``geometries`` and must be converted one by one (recursively).
+    """
+    geom_type = geom.get("type", "").lower()
+    if geom_type == "geometrycollection":
+        return {
+            "type": geom_type,
+            "geometries": [_build_shape(g) for g in geom.get("geometries", [])],
+        }
+    return {
+        "type": geom_type,
+        "coordinates": _serialize_coordinates(geom.get("coordinates")),
+    }
+
+
 def apply_intersects_filter_shared(
     intersects: Geometry,
 ) -> dict[str, dict]:
@@ -316,28 +334,17 @@ def apply_intersects_filter_shared(
     """
     # Handle both dict and Pydantic model cases
     if isinstance(intersects, dict):
-        geom_type = intersects.get("type", "").lower()
-        coordinates = intersects.get("coordinates")
-    else:
+        geom_dict = intersects
+    elif hasattr(intersects, "model_dump"):
         # Convert Pydantic model to dict to ensure proper serialization
-        if hasattr(intersects, "model_dump"):
-            geom_dict = intersects.model_dump()
-            geom_type = geom_dict.get("type", "").lower()
-            coordinates = geom_dict.get("coordinates")
-        else:
-            geom_type = intersects.type.lower()
-            coordinates = intersects.coordinates
-
-    # Ensure coordinates are serializable (convert Pydantic models to plain types)
-    coordinates = _serialize_coordinates(coordinates)
+        geom_dict = intersects.model_dump()
+    else:
+        geom_dict = {"type": intersects.type, "coordinates": intersects.coordinates}
 
     return {
         "geo_shape": {
             "geometry": {
-                "shape": {
-                    "type": geom_type,
-                    "coordinates": coordinates,
-                },
+                "shape": _build_shape(geom_dict),
                 "relation": "intersects",
             }
         }
