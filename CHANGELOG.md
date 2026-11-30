@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - With `ROOT_QUERYABLES_UNION=true`, the root `/queryables` unions the `enum` values of a property across collections whose definitions agree on `type` and `$ref`, instead of keeping only the first collection's values. A collection whose field can't be enumerated (for example over the unique-value cap) drops `enum` from the union, wherever it resolves, since a subset would wrongly suggest its values are excluded. [#834](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/834)
 - The `validator` extra now requires `stac-valid>=4.9.0,<4.10`. 4.9.0 adds `stac-validator prefetch`, which fills the schema cache ahead of time, so an image built with a filled cache validates without downloading schemas. [#1069](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/1069)
 
+### Fixed
+
+- The real-time item lookups no longer read an `mget` error for an index as "not there". `DELETE /collections/{collection_id}/items/{item_id}` without `If-Match` now fails with `500` when the lookup errors on any index. Before, an error on every index answered `404`, which a client that treats `404` as already deleted acks, and an error on one of several copies deleted only the readable ones. Under datetime index filtering, an item read, create, update or bulk create that can't confirm the item is absent fails the same way instead of writing a possible duplicate or answering `404`. A copy found in any index still counts as present. [#1070](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/issues/1070)
+
 ## [v8.5.0] - 2026-11-30
 
 ### Breaking Changes

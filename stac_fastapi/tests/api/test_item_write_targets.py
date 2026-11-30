@@ -5,6 +5,7 @@ from copy import deepcopy
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from httpx import ASGITransport, AsyncClient
 
 from stac_fastapi.core.core import BulkTransactionsClient, TransactionsClient
 from stac_fastapi.core.redis_utils import AsyncRedisQueueManager
@@ -296,6 +297,40 @@ async def test_delete_of_a_missing_item_in_an_existing_collection_is_404(
     has an items index (test_delete_missing_item covers a collection without one)."""
     url = f"/collections/{ctx.collection['id']}/items/missing-{uuid.uuid4()}"
     assert (await app_client.delete(url)).status_code == 404
+
+
+@pytest.mark.parametrize(
+    "docs",
+    [
+        [{"_index": "items-b", "_id": "x", "error": {"type": "shard_error"}}],
+        [
+            {"_index": "items-a", "_id": "x", "found": True},
+            {"_index": "items-b", "_id": "x", "error": {"type": "shard_error"}},
+        ],
+    ],
+    ids=["all-error", "found-and-error"],
+)
+@pytest.mark.usefixtures("app_client")
+async def test_delete_fails_before_any_delete_when_a_lookup_errors(
+    app, ctx, monkeypatch, docs
+):
+    """An mget error is never read as absent: the DELETE answers 500 instead of 404
+    (which a sync client acks as already gone) or deleting only some copies."""
+    monkeypatch.setenv("ENABLE_REDIS_QUEUE", "false")
+    # Patch the class: undoing an instance patch leaves a bound method behind,
+    # which would shadow later tests' class-level patches.
+    client = type(app.state.database_logic.client)
+    monkeypatch.setattr(client, "mget", AsyncMock(return_value={"docs": docs}))
+    delete = AsyncMock()
+    monkeypatch.setattr(client, "delete", delete)
+    url = f"/collections/{ctx.collection['id']}/items/{ctx.item['id']}"
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="http://test-server",
+    ) as app_client:
+        response = await app_client.delete(url)
+    assert response.status_code == 500
+    delete.assert_not_awaited()
 
 
 @pytest.mark.parametrize("validator", ["false", "true"])
