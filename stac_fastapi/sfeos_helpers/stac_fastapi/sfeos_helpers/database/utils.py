@@ -636,9 +636,10 @@ def add_commands(
                 f"a.alternate.add({value}); break;}} }}"  # noqa: E202
             )
         else:
+            commands.add("def insertPos;")
             commands.add(
                 f"if (ctx._source{path.es_nest} instanceof ArrayList){{"
-                f"int insertPos = ctx._source{path.es_nest}.size() > 0 ? ctx._source{path.es_nest}.size() - 1 : 0;"
+                f"insertPos = ctx._source{path.es_nest}.size() > 0 ? ctx._source{path.es_nest}.size() : 0;"
                 f"ctx._source{path.es_nest}.{'add' if operation.op in ['add', 'move'] else 'set'}(insertPos, {value});}}"
                 f" else ctx._source{path.es_path} = {value};"
             )
@@ -773,11 +774,15 @@ def operations_to_script(operations: list, create_nest: bool = False) -> dict:
 
     source = "".join(commands)
 
-    return {
+    script = {
         "source": source,
         "lang": "painless",
         "params": params,
     }
+
+    logger.debug(f"Patch painless script: {script}")
+
+    return script
 
 
 def sentry_initialize(
