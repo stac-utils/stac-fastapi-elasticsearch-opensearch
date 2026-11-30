@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [v8.5.0] - 2026-11-30
+
 ### Breaking Changes
 
 - With `ENABLE_STAC_VALIDATOR=true`, a write validated during the request whose STAC schemas can't be downloaded for a transient reason (timeout, connection error, HTTP 408, 429 or 5xx from the schema host) returns `503` and writes nothing. That covers item and collection create, update and patch under `/collections`, FeatureCollection `POST /collections/{collection_id}/items` and `bulk_items`. These writes used to return `400 Invalid item`, so clients that don't retry a `400` dropped them. As before, a base schema that returns 404 or another 4xx is reported as invalid data, and an extension schema that does is skipped. [#1059](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/issues/1059)
@@ -1251,7 +1253,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Use genexp in execute_search and get_all_collections to return results.
 - Added db_to_stac serializer to item_collection method in core.py.
 
-[Unreleased]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.4.0...main
+[Unreleased]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.5.0...main
+[v8.5.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.4.0...v8.5.0
 [v8.4.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.3.0...v8.4.0
 [v8.3.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.2.0...v8.3.0
 [v8.2.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.1.2...v8.2.0
