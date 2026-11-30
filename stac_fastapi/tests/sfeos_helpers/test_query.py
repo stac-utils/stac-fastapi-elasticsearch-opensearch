@@ -2,7 +2,7 @@
 import json
 
 import pytest
-from geojson_pydantic import GeometryCollection, Point, Polygon
+from geojson_pydantic import GeometryCollection, MultiPolygon, Point, Polygon
 
 from stac_fastapi.sfeos_helpers.database.query import apply_intersects_filter_shared
 
@@ -99,3 +99,37 @@ def test_other_geometry_types_unchanged_pydantic():
         apply_intersects_filter_shared(Polygon(type="Polygon", coordinates=[RING]))
     )
     assert shape == {"type": "polygon", "coordinates": [RING]}
+
+
+def test_other_geometry_types_unchanged_pydantic_point_and_multipolygon():
+    point = Point(type="Point", coordinates=PARIS)
+    multipolygon = MultiPolygon(type="MultiPolygon", coordinates=[[RING]])
+
+    assert _shape(apply_intersects_filter_shared(point)) == {
+        "type": "point",
+        "coordinates": PARIS,
+    }
+    assert _shape(apply_intersects_filter_shared(multipolygon)) == {
+        "type": "multipolygon",
+        "coordinates": [[RING]],
+    }
+
+
+@pytest.mark.parametrize(
+    "member",
+    [
+        {"type": "Point", "coordinates": PARIS},
+        {"type": "Polygon", "coordinates": [RING]},
+    ],
+)
+def test_single_member_collection_matches_member(member):
+    """A collection with one member is built exactly like that member."""
+    collection = {"type": "GeometryCollection", "geometries": [member]}
+
+    simple_shape = _shape(apply_intersects_filter_shared(member))
+    collection_shape = _shape(apply_intersects_filter_shared(collection))
+
+    assert collection_shape == {
+        "type": "geometrycollection",
+        "geometries": [simple_shape],
+    }
