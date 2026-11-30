@@ -5,19 +5,27 @@ sends invalid items to the DLQ, and only inserts valid items into the database.
 """
 
 import asyncio
+import sys
 import uuid
 from copy import deepcopy
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from scripts.item_queue_worker import ItemQueueWorker  # noqa: E402
-from stac_fastapi.core.exceptions import QueuedSuccess
-from stac_fastapi.core.redis_utils import AsyncRedisQueueManager
-from stac_fastapi.sfeos_helpers.search_engine import DatetimeIndexInserter
-from stac_fastapi.types.errors import NotFoundError
+_repo_root = Path(__file__).resolve()
+while _repo_root != _repo_root.parent and not (_repo_root / "scripts").is_dir():
+    _repo_root = _repo_root.parent
+if str(_repo_root) not in sys.path:
+    sys.path.insert(0, str(_repo_root))
 
-from ..conftest import MockRequest, create_item, refresh_indices
+from scripts.item_queue_worker import ItemQueueWorker  # noqa: E402
+from stac_fastapi.core.exceptions import QueuedSuccess  # noqa: E402
+from stac_fastapi.core.redis_utils import AsyncRedisQueueManager  # noqa: E402
+from stac_fastapi.sfeos_helpers.search_engine import DatetimeIndexInserter  # noqa: E402
+from stac_fastapi.types.errors import NotFoundError  # noqa: E402
+
+from ..conftest import MockRequest, create_item, refresh_indices  # noqa: E402
 
 
 @pytest.mark.asyncio
