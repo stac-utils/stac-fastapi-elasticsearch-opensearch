@@ -1196,6 +1196,8 @@ If validation fails, you'll receive a detailed error response:
 
 The validator downloads STAC schemas when validating. If a schema can't be downloaded for a transient reason (a connection error, a timeout, or HTTP 408, 429 or 5xx from the schema host), a validated write returns `503` and writes nothing — it may succeed on a later retry. A `404` or another 4xx still means invalid data and returns `400`. Without the validator extra, or with `ENABLE_STAC_VALIDATOR=false`, schemas are never fetched and this can't happen.
 
+To skip these downloads at runtime, fill the schema cache when you build the image: set `STAC_VALIDATOR_CACHE_DIR` to a directory the app can read, run `stac-validator prefetch` on an example Item and Collection for each set of extensions you write, and keep the variable set for the app. An extension set the examples don't cover is downloaded on first use, as before, and each worker process still compiles its validators once.
+
 #### Performance Considerations
 
 - **Pydantic validation** Very fast and always enabled

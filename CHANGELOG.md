@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Changed
+
+- The `validator` extra now requires `stac-valid>=4.9.0,<4.10`. 4.9.0 adds `stac-validator prefetch`, which fills the schema cache ahead of time, so an image built with a filled cache validates without downloading schemas.
+
 ## [v8.5.0] - 2026-11-30
 
 ### Breaking Changes

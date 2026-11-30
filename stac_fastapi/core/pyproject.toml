@@ -57,7 +57,7 @@ catalogs = [
     "stac-fastapi-catalogs-extension==1.1.0",
 ]
 validator = [
-    "stac-valid>=4.8.0,<4.9",
+    "stac-valid>=4.9.0,<4.10",
     "jsonpatch"
 ]
 
