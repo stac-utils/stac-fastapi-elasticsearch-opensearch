@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Fixed 
+
+- Fixed `intersects` filters of type `GeometryCollection` failing on `/search` and `/aggregate` (HTTP 500 on OpenSearch): the `geometries` member is now converted and sent to ElasticSearch/OpenSearch instead of a null `coordinates`. PR : [#]() 
+
 ## [v8.5.0] - 2026-11-30
 
 ### Breaking Changes
