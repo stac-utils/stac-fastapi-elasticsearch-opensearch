@@ -63,6 +63,7 @@ from stac_fastapi.core.utilities import (
     json_merge_patch,
 )
 from stac_fastapi.core.validate import (
+    SchemaFetchTransientError,
     async_validate_batch_with_stac_validator,
     async_validate_stac,
     batch_validate_topology,
@@ -105,6 +106,13 @@ limitValidator = TypeAdapter(Limit)
 COLLECTIONS_QUERY_OPERATORS = frozenset(
     {"eq", "ne", "neq", "gt", "gte", "lt", "lte", "in", "contains"}
 )
+
+
+def schema_unavailable(e: Exception) -> HTTPException:
+    """503 for a write whose STAC schemas could not be downloaded; a retry may succeed."""
+    return HTTPException(
+        status_code=503, detail=f"STAC schema unavailable, retry later: {e}"
+    )
 
 
 def validate_limit(value: Any) -> int:
@@ -1304,6 +1312,8 @@ class TransactionsClient(AsyncBaseTransactionsClient):
                 await async_validate_stac(item_dict)
             except (ValidationError, ValueError) as e:
                 raise HTTPException(status_code=400, detail=f"Invalid item: {e}")
+            except SchemaFetchTransientError as e:
+                raise schema_unavailable(e) from e
 
         # 2. Datetime Range Validation (Gated by ENABLE_STAC_VALIDATOR - part of STAC spec)
         if get_bool_env("ENABLE_STAC_VALIDATOR"):
@@ -1409,6 +1419,8 @@ class TransactionsClient(AsyncBaseTransactionsClient):
                     raise HTTPException(
                         status_code=400, detail=f"Invalid collection: {e}"
                     )
+                except SchemaFetchTransientError as e:
+                    raise schema_unavailable(e) from e
         else:
             # For items, use the standard item validation
             await self._validate_single_item(patched_dict)
@@ -1437,10 +1449,13 @@ class TransactionsClient(AsyncBaseTransactionsClient):
 
         # 1. Run standard STAC Schema Validator if enabled
         if get_bool_env("ENABLE_STAC_VALIDATOR") and not skip_validation:
-            (
-                valid_features,
-                validation_errors,
-            ) = await async_validate_batch_with_stac_validator(features)
+            try:
+                (
+                    valid_features,
+                    validation_errors,
+                ) = await async_validate_batch_with_stac_validator(features)
+            except SchemaFetchTransientError as e:
+                raise schema_unavailable(e) from e
 
         # 2. Run datetime range validation (only on items that passed schema validation)
         # This avoids wasting CPU on items that will be rejected anyway
@@ -2200,6 +2215,8 @@ class TransactionsClient(AsyncBaseTransactionsClient):
                 await async_validate_stac(collection, pydantic_model=Collection)
             except (ValidationError, ValueError) as e:
                 raise HTTPException(status_code=400, detail=f"Invalid collection: {e}")
+            except SchemaFetchTransientError as e:
+                raise schema_unavailable(e) from e
 
         collection = collection.model_dump(mode="json")
         # Catalog membership is set by the catalog routes, and update keeps
@@ -2252,6 +2269,8 @@ class TransactionsClient(AsyncBaseTransactionsClient):
                 await async_validate_stac(collection, pydantic_model=Collection)
             except (ValidationError, ValueError) as e:
                 raise HTTPException(status_code=400, detail=f"Invalid collection: {e}")
+            except SchemaFetchTransientError as e:
+                raise schema_unavailable(e) from e
 
         collection = collection.model_dump(mode="json")
 
@@ -2663,9 +2682,12 @@ class BulkTransactionsClient(BaseBulkTransactionsClient):
         if get_bool_env("ENABLE_STAC_VALIDATOR"):
             from stac_fastapi.core.validate import validate_batch_with_stac_validator
 
-            valid_items, validation_errors = validate_batch_with_stac_validator(
-                unique_items
-            )
+            try:
+                valid_items, validation_errors = validate_batch_with_stac_validator(
+                    unique_items
+                )
+            except SchemaFetchTransientError as e:
+                raise schema_unavailable(e) from e
 
             if validation_errors and get_bool_env("RAISE_ON_BULK_ERROR"):
                 # Count total validation errors (validation_errors maps error_msg -> [item_ids])

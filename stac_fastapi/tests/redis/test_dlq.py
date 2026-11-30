@@ -119,6 +119,16 @@ def test_extract_missing_id():
     assert ItemQueueWorker._extract_failed_item_ids([{"index": {}}]) == set()
 
 
+def test_extract_failed_item_ids_maps_ids_containing_a_pipe():
+    items = [{"id": "a", "collection": "c"}, {"id": "a|b", "collection": "c"}]
+
+    failed = ItemQueueWorker._extract_failed_item_ids(
+        [{"create": {"_id": "a|b|c"}}], items
+    )
+
+    assert failed == {"a|b"}
+
+
 @pytest.mark.asyncio
 async def test_save_failed_items(queue_manager):
     await queue_manager.save_failed_items("col-a", ["item-1", "item-2"])
