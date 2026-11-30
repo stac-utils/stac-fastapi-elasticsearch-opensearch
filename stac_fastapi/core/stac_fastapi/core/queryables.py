@@ -120,7 +120,8 @@ def merge_queryables(collection_queryables: list[dict]) -> dict:
     Returns:
         A dict representing the merged queryables schema containing baseline STAC properties
         and all properties from the given schemas. If conflicts occur (same property, different types),
-        the first encountered property definition is kept and a warning is logged.
+        the first encountered property definition is kept and a warning is logged. When both
+        definitions are enumerations of the same type, their enum values are unioned.
     """
     merged_properties: dict[str, Any] = DEFAULT_QUERYABLES.copy()
 
@@ -139,8 +140,14 @@ def merge_queryables(collection_queryables: list[dict]) -> dict:
                         f"Keeping existing definition: {existing_def}. Ignoring: {prop_def}."
                     )
                 # if both properties of the same types and are enumerations, merge the enum values
-                if existing_def.get("type") == prop_def.get("type") and (values := existing_def.get("enum")):
-                    existing_def["enum"] = list({*values, *prop_def.get("enum", [])})
+                if (
+                    existing_def.get("type") == prop_def.get("type")
+                    and (values := existing_def.get("enum")) is not None
+                ):
+                    merged_properties[prop_name] = {
+                        **existing_def,
+                        "enum": list(dict.fromkeys(values + prop_def.get("enum", []))),
+                    }
             else:
                 merged_properties[prop_name] = prop_def
 
