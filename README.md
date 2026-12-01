@@ -1447,7 +1447,7 @@ By default, the root `/queryables` endpoint returns a baseline schema of univers
 
 For the root `/queryables` endpoint (`GET /queryables`), you can enhance the baseline response using the following environment variables:
 
-- **`ROOT_QUERYABLES_UNION` (boolean)**: Set to `true` to dynamically scan all available collections in your catalog and merge their queryables into a single, comprehensive schema. This is highly recommended when front-end clients (like STAC Browser) rely on the root endpoint to offer "global" search filters across all diverse collections.
+- **`ROOT_QUERYABLES_UNION` (boolean)**: Set to `true` to dynamically scan all available collections in your catalog and merge their queryables into a single, comprehensive schema. This is highly recommended when front-end clients (like STAC Browser) rely on the root endpoint to offer "global" search filters across all diverse collections. When collections disagree on a property (different type or `$ref`), the first collection's definition wins; when they agree, the `enum` values are unioned. If a collection's field can't be enumerated (for example over the unique-value cap), the merged property drops `enum` entirely — advertising a subset would wrongly suggest the other collection's values are excluded.
   
 - **`STAC_QUERYABLES_CONFIG` (string)**: Provide an absolute or relative path to a local JSON file to serve as a static override for the root queryables endpoint. This allows you complete control over the exposed schema without relying on dynamic database resolution. *Note: If provided, this overrides `ROOT_QUERYABLES_UNION`.*
 
