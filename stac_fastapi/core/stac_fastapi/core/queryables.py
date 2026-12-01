@@ -120,7 +120,9 @@ def merge_queryables(collection_queryables: list[dict]) -> dict:
     Returns:
         A dict representing the merged queryables schema containing baseline STAC properties
         and all properties from the given schemas. If conflicts occur (same property, different types),
-        the first encountered property definition is kept and a warning is logged.
+        the first encountered property definition is kept and logged at debug level. When definitions
+        of the same type and $ref carry enum values, the values are unioned; when one side has no
+        enum, the merged definition has none, since the union can't be enumerated.
     """
     merged_properties: dict[str, Any] = DEFAULT_QUERYABLES.copy()
 
@@ -138,6 +140,23 @@ def merge_queryables(collection_queryables: list[dict]) -> dict:
                         f"Conflict detected for queryable '{prop_name}'. "
                         f"Keeping existing definition: {existing_def}. Ignoring: {prop_def}."
                     )
+                # same type and $ref: enum unions when both sides carry one;
+                # a missing enum means the field isn't enumerable, so the
+                # union can't be enumerated and the merged definition drops it
+                if existing_def.get("type") == prop_def.get(
+                    "type"
+                ) and existing_def.get("$ref") == prop_def.get("$ref"):
+                    if "enum" in existing_def and "enum" in prop_def:
+                        enum = list(
+                            dict.fromkeys(
+                                (existing_def["enum"] or []) + (prop_def["enum"] or [])
+                            )
+                        )
+                        merged_properties[prop_name] = {**existing_def, "enum": enum}
+                    elif "enum" in existing_def:
+                        merged_properties[prop_name] = {
+                            k: v for k, v in existing_def.items() if k != "enum"
+                        }
             else:
                 merged_properties[prop_name] = prop_def
 

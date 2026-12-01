@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Changed
+
+- With `ROOT_QUERYABLES_UNION=true`, the root `/queryables` unions the `enum` values of a property across collections whose definitions agree on `type` and `$ref`, instead of keeping only the first collection's values. A collection whose field can't be enumerated (for example over the unique-value cap) drops `enum` from the union, wherever it resolves, since a subset would wrongly suggest its values are excluded. [#834](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/834)
+
 ## [v8.5.0] - 2026-11-30
 
 ### Breaking Changes
