@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Fixed
 
-- The real-time item lookups no longer read an `mget` error for an index as "not there". `DELETE /collections/{collection_id}/items/{item_id}` without `If-Match` now fails with `500` when the lookup errors on any index. Before, an error on every index answered `404`, which a client that treats `404` as already deleted acks, and an error on one of several copies deleted only the readable ones. Under datetime index filtering, an item read, create, update or bulk create that can't confirm the item is absent fails the same way instead of writing a possible duplicate or answering `404`. A copy found in any index still counts as present. [#1070](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/issues/1070)
+- The real-time item lookups no longer read an `mget` error for an index as "not there". `DELETE /collections/{collection_id}/items/{item_id}` without `If-Match` now fails with `500` when the lookup errors on any index. Before, an error on every index answered `404`, which a client that treats `404` as already deleted acks, and an error on one of several copies deleted only the readable ones. Under datetime index filtering, an item read, create, update or bulk create that can't confirm the item is absent fails the same way instead of writing a possible duplicate or answering `404`. A copy found in any index still counts as present, and an index deleted after the alias was resolved counts as not holding the item. [#1070](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/issues/1070)
 
 ## [v8.5.0] - 2026-11-30
 

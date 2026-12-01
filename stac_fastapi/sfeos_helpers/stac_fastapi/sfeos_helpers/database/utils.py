@@ -184,14 +184,18 @@ def _exists(docs: list[dict]) -> bool:
 
 def _lookup_failure(docs: list[dict]) -> RuntimeError | None:
     """Return an error naming the ``mget`` docs that report a failed lookup."""
-    failed = [doc for doc in docs if "error" in doc]
+    # An index deleted after alias resolution provably holds no copy: a clean miss.
+    failed = [
+        doc
+        for doc in docs
+        if "error" in doc and doc["error"].get("type") != "index_not_found_exception"
+    ]
     if not failed:
         return None
     first = failed[0]
-    more = f" and {len(failed) - 1} more" if len(failed) > 1 else ""
     return RuntimeError(
-        f"Real-time lookup of {first.get('_id')} in {first.get('_index')}{more} "
-        f"failed: {first['error']}"
+        f"Real-time lookup failed for {len(failed)} doc(s); first: "
+        f"{first.get('_id')} in {first.get('_index')}: {first['error']}"
     )
 
 

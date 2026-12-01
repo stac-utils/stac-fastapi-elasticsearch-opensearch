@@ -158,10 +158,11 @@ async def test_check_item_exists_with_different_datetime(
 
 class _MixedLookupSyncClient:
     """Two indexes under the alias: items-a holds the IDs in ``found``, items-b
-    reports an error for every lookup."""
+    reports an ``error_type`` error for every lookup."""
 
-    def __init__(self, found=("x",)):
+    def __init__(self, found=("x",), error_type="shard_error"):
         self.found = set(found)
+        self.error_type = error_type
         self.indices = self
 
     def get_alias(self, name):
@@ -172,7 +173,7 @@ class _MixedLookupSyncClient:
         for request in body["docs"]:
             doc = {"_index": request["_index"], "_id": request["_id"]}
             if request["_index"] == "items-b":
-                doc["error"] = {"type": "shard_error"}
+                doc["error"] = {"type": self.error_type}
             elif request["_id"] in self.found:
                 doc.update(found=True, _source={})
             else:
@@ -214,3 +215,14 @@ async def test_find_existing_item_ids_raises_for_an_id_no_index_could_confirm():
     assert await find_existing_item_ids(_MixedLookupClient(), "alias", ["x"]) == {"x"}
     with pytest.raises(RuntimeError, match="y in items-b"):
         await find_existing_item_ids(_MixedLookupClient(), "alias", ["x", "y"])
+
+
+@pytest.mark.asyncio
+async def test_lookups_treat_a_deleted_index_as_a_miss():
+    def client(found=("x",)):
+        return _MixedLookupClient(found, error_type="index_not_found_exception")
+
+    assert await find_item_indexes_in_alias(client(), "alias", "x") == ["items-a"]
+    assert await check_item_exists_in_alias(client(found=()), "alias", "x") is False
+    assert await find_item_in_alias(client(found=()), "alias", "x") is None
+    assert await find_existing_item_ids(client(), "alias", ["x", "y"]) == {"x"}
