@@ -630,16 +630,17 @@ class DatabaseLogic(BaseDatabaseLogic):
         ) -> tuple[list[str], tuple | None]:
             # Read through an alias: credentials may grant metadata access on
             # aliases only, and an alias is shorter than many partition names.
-            # Collections whose alias failed before the read are left out,
-            # unless the index is read by name after a second denial.
+            # The group shares one mapping, so whichever read succeeds, only
+            # collections whose alias returned 404 are left out.
             async with sem:
                 denied = 0
                 gone = set()
-                for i, cid in enumerate(cids):
+                for cid in cids:
                     index = aliases[cid]
                     try:
                         mapping = await self.client.indices.get_mapping(index=index)
-                        return cids[i:], filters_client.queryables_from_mapping(mapping)
+                        parsed = filters_client.queryables_from_mapping(mapping)
+                        return [c for c in cids if c not in gone], parsed
                     except OSNotFoundError:
                         # Its collection was deleted after the aliases resolved.
                         gone.add(cid)

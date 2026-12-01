@@ -412,7 +412,7 @@ async def test_rebuild_reads_the_next_alias_when_one_is_forbidden(
 
     assert len(requested) == 2
     assert requested[1] in collection_aliases(collection_ids) - {requested[0]}
-    assert platforms(queryables) == platforms_except(collection_ids, requested[0])
+    assert platforms(queryables) == platforms_except(collection_ids)
 
 
 @pytest.mark.asyncio
@@ -426,8 +426,9 @@ async def test_rebuild_reads_the_index_after_two_forbidden_aliases(
     monkeypatch,
     case,
 ):
-    """A second 403 reads the group's single index by name, keeping every collection
-    whose alias did not return 404. If that read is denied too, the walk goes on."""
+    """A second 403 reads the group's single index by name. If that read is denied
+    too, the walk goes on. Either way every collection whose alias did not return 404
+    is kept."""
     collection_ids = await add_collections(app_client, test_collection, test_item, 5)
     await refresh_indices(txn_client)
     indices = txn_client.database.client.indices
@@ -451,13 +452,8 @@ async def test_rebuild_reads_the_index_after_two_forbidden_aliases(
     queryables = await txn_client.database.get_all_collection_queryables()
 
     assert requested[gone + 2] == SHARED_ITEMS_INDEX
-    if case == "later-alias":
-        assert len(requested) == 4
-        expected = platforms_except(collection_ids, *requested[:2])
-    else:
-        assert len(requested) == gone + 3
-        expected = platforms_except(collection_ids, *requested[:gone])
-    assert platforms(queryables) == expected
+    assert len(requested) == (4 if case == "later-alias" else gone + 3)
+    assert platforms(queryables) == platforms_except(collection_ids, *requested[:gone])
 
 
 @pytest.mark.asyncio
