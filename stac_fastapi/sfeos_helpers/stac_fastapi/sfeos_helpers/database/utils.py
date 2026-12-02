@@ -644,7 +644,7 @@ def add_commands(
                 f"if (a{asset_nest} instanceof ArrayList){{"
                 f"insertPos = a{asset_nest}.size() > 0 ? a{asset_nest}.size() : 0;"
                 f"a{asset_nest}.{'add' if operation.op in ['add', 'move'] else 'set'}(insertPos, {value});}}"
-                f" else a{asset_nest}[{path['es_key']}] = {value};"
+                f" else a{asset_nest}[{path['es_key']}] = {value}; break;}} }}"
             )
 
         else:
