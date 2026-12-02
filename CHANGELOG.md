@@ -7,10 +7,16 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [v8.6.0] - 2026-12-02
+
+### Added
+
+- `STAC_VALIDATOR_CACHE_DIR` configures the stac-validator disk schema cache. Fill it at image-build time with `stac-validator prefetch` on an example Item and Collection for each set of extensions you write, so validated writes read schemas from disk instead of downloading them. [#1069](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/1069)
+
 ### Changed
 
 - With `ROOT_QUERYABLES_UNION=true`, the root `/queryables` unions the `enum` values of a property across collections whose definitions agree on `type` and `$ref`, instead of keeping only the first collection's values. A collection whose field can't be enumerated (for example over the unique-value cap) drops `enum` from the union, wherever it resolves, since a subset would wrongly suggest its values are excluded. [#834](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/834)
-- The `validator` extra now requires `stac-valid>=4.9.0,<4.10`. 4.9.0 adds `stac-validator prefetch`, which fills the schema cache ahead of time, so an image built with a filled cache validates without downloading schemas. [#1069](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/1069)
+- The `validator` extra now requires `stac-valid>=4.9.0,<4.10`, the first release with `stac-validator prefetch`. [#1069](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/1069)
 
 ### Fixed
 
@@ -1263,7 +1269,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Use genexp in execute_search and get_all_collections to return results.
 - Added db_to_stac serializer to item_collection method in core.py.
 
-[Unreleased]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.5.0...main
+[Unreleased]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.6.0...main
+[v8.6.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.5.0...v8.6.0
 [v8.5.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.4.0...v8.5.0
 [v8.4.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.3.0...v8.4.0
 [v8.3.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.2.0...v8.3.0
