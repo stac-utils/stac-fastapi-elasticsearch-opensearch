@@ -531,7 +531,7 @@ def check_commands(
     """
     if path.nest:
         part_nest = ""
-        if "alternate" not in path.parts:
+        if "assets" not in path.parts:
             for index, path_part in enumerate(path.parts):
 
                 # Create nested dictionaries if not present for merge operations
@@ -638,7 +638,7 @@ def add_commands(
             )
 
         elif path.parts[0] == "assets" and len(path.parts) > 1:
-            asset_nest = path.es_nest.removeprefix(f'["assets"]["{path.parts[1]}"]')
+            asset_nest = path.es_nest.removeprefix(f"['assets']['{path.parts[1]}']")
             commands.add(
                 f"for (a in ctx._source.assets) {{ if (a.es_key == '{path.parts[1]}') {{"  # noqa: E201
                 f"if (a{asset_nest} instanceof ArrayList){{"
