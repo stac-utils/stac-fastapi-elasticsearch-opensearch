@@ -629,12 +629,24 @@ def add_commands(
         value = f"params['{param_key}']"
 
     if isinstance(path.key, int):
+
         if path.parts[0] == "assets" and path.parts[-1] == "alternate":
             commands.add(
                 f"for (a in ctx._source.assets) {{ if (a.es_key == '{path.parts[-2]}') {{"  # noqa: E201
                 "if (!a.containsKey('alternate') || a.alternate == null) {a.alternate = [];}"
                 f"a.alternate.add({value}); break;}} }}"  # noqa: E202
             )
+
+        elif path.parts[0] == "assets" and len(path.parts) > 1:
+            asset_nest = path.es_nest.removeprefix(f'["assets"]["{path.parts[1]}"]')
+            commands.add(
+                f"for (a in ctx._source.assets) {{ if (a.es_key == '{path.parts[1]}') {{"  # noqa: E201
+                f"if (a{asset_nest} instanceof ArrayList){{"
+                f"insertPos = a{asset_nest}.size() > 0 ? a{asset_nest}.size() : 0;"
+                f"a{asset_nest}.{'add' if operation.op in ['add', 'move'] else 'set'}(insertPos, {value});}}"
+                f" else a{asset_nest}[{path['es_key']}] = {value};"
+            )
+
         else:
             commands.add("def insertPos;")
             commands.add(
