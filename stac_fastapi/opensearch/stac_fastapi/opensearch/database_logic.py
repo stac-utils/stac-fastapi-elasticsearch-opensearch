@@ -626,30 +626,53 @@ class DatabaseLogic(BaseDatabaseLogic):
                 )
 
         async def parse_mapping_safely(
-            cids: list[str],
+            indices: tuple[str, ...], cids: list[str]
         ) -> tuple[list[str], tuple | None]:
             # Read through an alias: credentials may grant metadata access on
             # aliases only, and an alias is shorter than many partition names.
-            # Collections whose alias failed before the read are left out.
+            # The group shares one mapping, so whichever read succeeds, only
+            # collections whose alias returned 404 are left out.
             async with sem:
-                for i, cid in enumerate(cids):
+                denied = 0
+                gone = set()
+                for cid in cids:
                     index = aliases[cid]
                     try:
                         mapping = await self.client.indices.get_mapping(index=index)
-                        return cids[i:], filters_client.queryables_from_mapping(mapping)
+                        parsed = filters_client.queryables_from_mapping(mapping)
+                        return [c for c in cids if c not in gone], parsed
                     except OSNotFoundError:
                         # Its collection was deleted after the aliases resolved.
+                        gone.add(cid)
                         continue
                     except AuthorizationException as e:
                         logger.warning(f"Failed to retrieve mapping for {index}: {e}")
-                        continue
+                        denied += 1
                     except Exception as e:
                         logger.warning(f"Failed to retrieve mapping for {index}: {e}")
                         return [], None
+                    # A key denied on every alias would cost one request per
+                    # collection, so read a single backing index by name once.
+                    # If that fails too, walk on: a later alias may be readable.
+                    if denied == 2 and len(indices) == 1:
+                        try:
+                            mapping = await self.client.indices.get_mapping(
+                                index=indices[0]
+                            )
+                            parsed = filters_client.queryables_from_mapping(mapping)
+                        except Exception as e:
+                            logger.warning(
+                                f"Failed to retrieve mapping for {indices[0]}: {e}"
+                            )
+                        else:
+                            return [c for c in cids if c not in gone], parsed
             return [], None
 
         parsed_mappings = await asyncio.gather(
-            *[parse_mapping_safely(cids) for cids in collections_by_indices.values()]
+            *[
+                parse_mapping_safely(indices, cids)
+                for indices, cids in collections_by_indices.items()
+            ]
         )
         parsed_by_collection = {
             cid: parsed for cids, parsed in parsed_mappings if parsed for cid in cids

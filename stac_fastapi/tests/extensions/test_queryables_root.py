@@ -236,11 +236,11 @@ def collection_aliases(collection_ids):
     return {index_alias_by_collection_id(cid) for cid in collection_ids}
 
 
-def platforms_except(collection_ids, alias):
+def platforms_except(collection_ids, *aliases):
     return sorted(
         f"platform-{n}"
         for n, cid in enumerate(collection_ids)
-        if index_alias_by_collection_id(cid) != alias
+        if index_alias_by_collection_id(cid) not in aliases
     )
 
 
@@ -412,7 +412,48 @@ async def test_rebuild_reads_the_next_alias_when_one_is_forbidden(
 
     assert len(requested) == 2
     assert requested[1] in collection_aliases(collection_ids) - {requested[0]}
-    assert platforms(queryables) == platforms_except(collection_ids, requested[0])
+    assert platforms(queryables) == platforms_except(collection_ids)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["index-read", "alias-gone", "later-alias"])
+async def test_rebuild_reads_the_index_after_two_forbidden_aliases(
+    app_client,
+    txn_client,
+    shared_index_env,
+    test_collection,
+    test_item,
+    monkeypatch,
+    case,
+):
+    """A second 403 reads the group's single index by name. If that read is denied
+    too, the walk goes on. Either way every collection whose alias did not return 404
+    is kept."""
+    collection_ids = await add_collections(app_client, test_collection, test_item, 5)
+    await refresh_indices(txn_client)
+    indices = txn_client.database.client.indices
+    get_mapping = indices.get_mapping
+    gone = 1 if case == "alias-gone" else 0
+    requested = []
+
+    async def deny_two_aliases(**kwargs):
+        requested.append(kwargs["index"])
+        if len(requested) <= gone:
+            await indices.delete_alias(index=SHARED_ITEMS_INDEX, name=kwargs["index"])
+        elif kwargs["index"] == SHARED_ITEMS_INDEX:
+            if case == "later-alias":
+                raise forbidden_error()
+        elif len(requested) <= gone + 2:
+            raise forbidden_error()
+        return await get_mapping(**kwargs)
+
+    monkeypatch.setattr(indices, "get_mapping", deny_two_aliases)
+
+    queryables = await txn_client.database.get_all_collection_queryables()
+
+    assert requested[gone + 2] == SHARED_ITEMS_INDEX
+    assert len(requested) == (4 if case == "later-alias" else gone + 3)
+    assert platforms(queryables) == platforms_except(collection_ids, *requested[:gone])
 
 
 @pytest.mark.asyncio
