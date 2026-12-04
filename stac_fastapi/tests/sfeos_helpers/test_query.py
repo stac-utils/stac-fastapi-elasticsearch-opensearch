@@ -151,3 +151,10 @@ def test_duck_typed_geometry_collection():
             {"type": "polygon", "coordinates": [RING]},
         ],
     }
+
+
+def test_empty_geometry_collection_is_forwarded():
+    shape = _shape(
+        apply_intersects_filter_shared({"type": "GeometryCollection", "geometries": []})
+    )
+    assert shape == {"type": "geometrycollection", "geometries": []}

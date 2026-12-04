@@ -154,17 +154,3 @@ async def test_aggregate_single_member_collection_equals_member(app_client, ctx,
         collection.json()["aggregations"][0]["value"]
         == simple.json()["aggregations"][0]["value"]
     )
-
-
-@pytest.mark.asyncio
-async def test_tmp_empty_geometry_collection(app_client, ctx):
-    body = {
-        "collections": [ctx.item["collection"]],
-        "aggregations": ["total_count"],
-        "intersects": {"type": "GeometryCollection", "geometries": []},
-    }
-    try:
-        response = await app_client.post("/aggregate", json=body)
-        print("STATUS", response.status_code, response.text)
-    except Exception as exc:  # the test client may re-raise server errors
-        print("EXCEPTION", type(exc).__name__, exc)
