@@ -297,17 +297,27 @@ def _serialize_coordinates(coords: Any) -> Any:
         return coords
 
 
-def _build_shape(geom: dict) -> dict:
-    """Build the ``shape`` of a geo_shape query from a GeoJSON geometry dict.
+def _geometry_to_dict(geometry: Any) -> dict:
+    """Return a GeoJSON-like dict from a dict, a pydantic model or a duck-typed geometry."""
+    if isinstance(geometry, dict):
+        return geometry
+    if hasattr(geometry, "model_dump"):
+        return geometry.model_dump()
+    return {
+        "type": geometry.type,
+        "coordinates": getattr(geometry, "coordinates", None),
+        "geometries": getattr(geometry, "geometries", []),
+    }
 
-    ``GeometryCollection`` has no ``coordinates`` member: its parts live in
-    ``geometries`` and must be converted one by one (recursively).
-    """
+
+def _build_shape(geometry: Any) -> dict:
+    """Build the ``shape`` of a geo_shape query from a GeoJSON-like geometry."""
+    geom = _geometry_to_dict(geometry)
     geom_type = geom.get("type", "").lower()
     if geom_type == "geometrycollection":
         return {
             "type": geom_type,
-            "geometries": [_build_shape(g) for g in geom.get("geometries", [])],
+            "geometries": [_build_shape(g) for g in geom.get("geometries") or []],
         }
     return {
         "type": geom_type,
@@ -331,20 +341,14 @@ def apply_intersects_filter_shared(
         This function creates a geo_shape filter configuration to find documents that intersect
         with the specified geometry. The returned dictionary should be wrapped in a Q object
         when applied to a search.
+        The geometry can be a dict, pydantic model, or object.
+        For GeometryCollection, each member will be translated accordingly
     """
     # Handle both dict and Pydantic model cases
-    if isinstance(intersects, dict):
-        geom_dict = intersects
-    elif hasattr(intersects, "model_dump"):
-        # Convert Pydantic model to dict to ensure proper serialization
-        geom_dict = intersects.model_dump()
-    else:
-        geom_dict = {"type": intersects.type, "coordinates": intersects.coordinates}
-
     return {
         "geo_shape": {
             "geometry": {
-                "shape": _build_shape(geom_dict),
+                "shape": _build_shape(intersects),
                 "relation": "intersects",
             }
         }

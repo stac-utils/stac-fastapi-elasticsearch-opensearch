@@ -61,17 +61,26 @@ async def test_aggregate_intersects_geometry_collection(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["GET", "POST"])
 @pytest.mark.parametrize("members, expected_count", CASES)
 async def test_search_intersects_geometry_collection(
-    app_client, ctx, members, expected_count
+    app_client, ctx, method, members, expected_count
 ):
-    response = await app_client.post(
-        "/search",
-        json={
-            "collections": [ctx.item["collection"]],
-            "intersects": _geometry_collection(ctx, members),
-        },
-    )
+    intersects = _geometry_collection(ctx, members)
+    collections = [ctx.item["collection"]]
+
+    if method == "GET":
+        response = await app_client.get(
+            "/search",
+            params={
+                "collections": ",".join(collections),
+                "intersects": json.dumps(intersects),
+            },
+        )
+    else:
+        response = await app_client.post(
+            "/search", json={"collections": collections, "intersects": intersects}
+        )
 
     assert response.status_code == 200
     assert len(response.json()["features"]) == expected_count
@@ -145,3 +154,17 @@ async def test_aggregate_single_member_collection_equals_member(app_client, ctx,
         collection.json()["aggregations"][0]["value"]
         == simple.json()["aggregations"][0]["value"]
     )
+
+
+@pytest.mark.asyncio
+async def test_tmp_empty_geometry_collection(app_client, ctx):
+    body = {
+        "collections": [ctx.item["collection"]],
+        "aggregations": ["total_count"],
+        "intersects": {"type": "GeometryCollection", "geometries": []},
+    }
+    try:
+        response = await app_client.post("/aggregate", json=body)
+        print("STATUS", response.status_code, response.text)
+    except Exception as exc:  # the test client may re-raise server errors
+        print("EXCEPTION", type(exc).__name__, exc)

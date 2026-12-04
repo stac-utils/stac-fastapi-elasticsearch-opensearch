@@ -1,5 +1,6 @@
 """Tests for geo_shape filter construction (intersects)."""
 import json
+from types import SimpleNamespace
 
 import pytest
 from geojson_pydantic import GeometryCollection, MultiPolygon, Point, Polygon
@@ -132,4 +133,21 @@ def test_single_member_collection_matches_member(member):
     assert collection_shape == {
         "type": "geometrycollection",
         "geometries": [simple_shape],
+    }
+
+
+def test_duck_typed_geometry_collection():
+    intersects = SimpleNamespace(
+        type="GeometryCollection",
+        geometries=[
+            SimpleNamespace(type="Point", coordinates=PARIS),
+            {"type": "Polygon", "coordinates": [RING]},
+        ],
+    )
+    assert _shape(apply_intersects_filter_shared(intersects)) == {
+        "type": "geometrycollection",
+        "geometries": [
+            {"type": "point", "coordinates": PARIS},
+            {"type": "polygon", "coordinates": [RING]},
+        ],
     }
