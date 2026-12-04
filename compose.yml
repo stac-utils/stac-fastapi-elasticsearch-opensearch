@@ -29,6 +29,8 @@ services:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - HIDE_ALTERNATE_PARENTS=false
+      - EXPORTER_URL=http://exporter-es:8001
+      - EXPORT_PUBLIC_BASE=http://localhost:8001
     ports:
       - "8080:8080"
     volumes:
@@ -73,6 +75,8 @@ services:
       - REDIS_ENABLE=true
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      - EXPORTER_URL=http://exporter-os:8001
+      - EXPORT_PUBLIC_BASE=http://localhost:8002
     ports:
       - "8082:8082"
     volumes:
@@ -114,6 +118,38 @@ services:
       - ./opensearch/snapshots:/usr/share/opensearch/snapshots
     ports:
       - "9202:9202"
+
+  exporter-es:
+    container_name: sfeos-exporter-es
+    image: ghcr.io/staclabs/sfeos-exporter:${SFEOS_EXPORTER_VERSION:-latest}
+    environment:
+      DB_URL: http://elasticsearch:9200
+      DB_FLAVOR: auto
+      EXPORT_DIR: /data/exports
+      EXPORT_TTL_SECS: 3600
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./export-data/es:/data/exports
+    depends_on:
+      elasticsearch:
+        condition: service_started
+
+  exporter-os:
+    container_name: sfeos-exporter-os
+    image: ghcr.io/staclabs/sfeos-exporter:${SFEOS_EXPORTER_VERSION:-latest}
+    environment:
+      DB_URL: http://opensearch:9202
+      DB_FLAVOR: auto
+      EXPORT_DIR: /data/exports
+      EXPORT_TTL_SECS: 3600
+    ports:
+      - "8002:8001"
+    volumes:
+      - ./export-data/os:/data/exports
+    depends_on:
+      opensearch:
+        condition: service_started
 
   redis:
     image: redis:7-alpine

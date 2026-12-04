@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+
+- `?f=parquet|fgb|ndjson` on `GET /search`, `POST /search` and `GET /collections/{collection_id}/items` delegates result materialization to a configured [sfeos-exporter](https://github.com/StacLabs/sfeos-exporter) sidecar and answers `303` to the generated file (or `202` to a job status URL while it runs). Exports cover the full matching set — `limit`, `token` and `sortby` do not apply — capped by `EXPORT_MAX_ITEMS` (default 500000; set `EXPORT_APPLY_LIMIT=true` to crop by the request `limit` instead). New settings: `EXPORTER_URL` (enables the feature), `EXPORT_PUBLIC_BASE` (origin clients use for `/exports/*`; empty expects `/exports` proxied on the SFEOS origin), `EXPORT_MAX_ITEMS`, `EXPORT_WAIT_SECS`, `EXPORT_FORMATS`, `EXPORT_STRIP_ROOT_FIELDS`, `EXPORT_STRIP_LINK_RELS`. `compose.yml` runs an exporter per backend on ports 8001/8002.
+
 ## [v8.6.0] - 2026-12-02
 
 ### Added

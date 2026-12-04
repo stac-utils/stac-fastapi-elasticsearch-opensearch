@@ -131,6 +131,7 @@ dmypy.json
 .pyre/
 
 /esdata
+/export-data
 
 # Virtualenv
 venv

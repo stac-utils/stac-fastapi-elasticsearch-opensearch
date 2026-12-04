@@ -38,6 +38,7 @@ dependencies = [
     "stac-fastapi.extensions==7.1.1",
     "orjson>=3.11,<3.14",
     "overrides>=7.4,<7.8",
+    "httpx>=0.24.0,<0.30.0",
     "cql2>=0.6.0,<0.7.0",
     "jsonschema~=4.26.0",
     "slowapi~=0.1.9",
