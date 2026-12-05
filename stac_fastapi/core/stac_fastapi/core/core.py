@@ -34,6 +34,7 @@ from stac_fastapi.core.etag import (
     record_etag,
 )
 from stac_fastapi.core.exceptions import QueuedSuccess
+from stac_fastapi.core.export import parse_export_format, run_export
 from stac_fastapi.core.extensions.filter import (
     CQL2FilterError,
     check_cql2_literals,
@@ -877,6 +878,11 @@ class CoreClient(AsyncBaseCoreClient):
         ``collections=[collection_id]`` so that filtering, sorting and pagination
         behave identically to the Search endpoints.
 
+        ``?f=parquet``, ``?f=fgb`` and ``?f=ndjson`` export the collection's
+        items through the configured export sidecar; see ``post_search`` for
+        the export contract (full result set, ``limit``/``token``/``sortby``
+        ignored).
+
         Args:
             collection_id (str): ID of the collection to list items from.
             request (Request): FastAPI Request object.
@@ -934,6 +940,12 @@ class CoreClient(AsyncBaseCoreClient):
             NotFoundError: If the item does not exist in the specified collection.
         """
         request = kwargs["request"]
+        if parse_export_format(request):
+            raise HTTPException(
+                status_code=400,
+                detail="Export formats are not supported on this endpoint; "
+                "use /search or the collection's /items endpoint.",
+            )
         base_url = str(request.base_url)
         item, version = await self.database.get_one_item_with_version(
             item_id=item_id, collection_id=collection_id
@@ -1050,6 +1062,13 @@ class CoreClient(AsyncBaseCoreClient):
         """
         Perform a POST search on the catalog.
 
+        With ``?f=parquet``, ``?f=fgb`` or ``?f=ndjson`` in the request URL the
+        compiled search is handed to the export sidecar and a redirect to the
+        generated file (303) or a job status URL (202) is returned instead of
+        an ItemCollection. Exports cover the full result set — ``limit``,
+        ``token`` and ``sortby`` do not apply — capped by ``EXPORT_MAX_ITEMS``
+        (or by the request ``limit`` when ``EXPORT_APPLY_LIMIT=true``).
+
         Args:
             search_request (BaseSearchPostRequest): Request object that includes the parameters for the search.
             kwargs: Keyword arguments passed to the function.
@@ -1087,6 +1106,11 @@ class CoreClient(AsyncBaseCoreClient):
             limit = min(limit, global_max_limit)
 
         search_request.limit = limit
+
+        # ?f=parquet|fgb|ndjson delegates materialization to the exporter
+        # sidecar once the search is compiled; f=json or absent is a normal
+        # ItemCollection response.
+        export_format = parse_export_format(request)
 
         base_url = str(request.base_url)
         search = self.database.make_search()
@@ -1185,6 +1209,27 @@ class CoreClient(AsyncBaseCoreClient):
                 raise HTTPException(
                     status_code=400, detail=f"Error with free text query: {e}"
                 )
+
+        if export_format:
+            # The exporter pages the whole result set itself; limit/token and
+            # sortby do not apply to exports.
+            indices, query = await self.database.prepare_export(
+                search=search,
+                collection_ids=collection_ids,
+                datetime_search=datetime_search,
+                cql2_metadata=cql2_metadata,
+            )
+            if not indices:
+                raise HTTPException(
+                    status_code=404,
+                    detail="The search matched no items to export.",
+                )
+            return await run_export(
+                format=export_format,
+                indices=indices,
+                query=query,
+                limit=limit,
+            )
 
         sort = None
         if hasattr(search_request, "sortby") and getattr(search_request, "sortby"):

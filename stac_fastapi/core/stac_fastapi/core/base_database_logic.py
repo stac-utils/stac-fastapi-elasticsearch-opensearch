@@ -29,6 +29,7 @@ class BaseDatabaseLogic(abc.ABC):
 
     client: Any
     async_index_inserter: BaseIndexInserter
+    async_index_selector: Any
     #: Search-engine exception raised when a document lookup misses. Concrete
     #: backends set this to their engine-specific not-found error class.
     not_found_error_class: type[Exception]
@@ -570,6 +571,36 @@ class BaseDatabaseLogic(abc.ABC):
     ) -> tuple[Iterable[dict[str, Any]], int | None, str | None]:
         """Execute the search."""
         pass
+
+    async def prepare_export(
+        self,
+        search: Any,
+        collection_ids: list[str] | None,
+        datetime_search: Any,
+        cql2_metadata: dict[str, Any] | None = None,
+    ) -> tuple[list[str], dict[str, Any] | None]:
+        """Resolve the index names and query clause an export of ``search`` scans.
+
+        Shared by the Elasticsearch and OpenSearch backends; delegates to
+        :func:`prepare_export_search_shared` for the engine-agnostic index
+        resolution.
+
+        Returns:
+            A tuple of ``(indices, query)``. ``indices`` is empty when the
+            scope matches no item index — an empty export result set.
+        """
+        from stac_fastapi.sfeos_helpers.database.export import (
+            prepare_export_search_shared,
+        )
+
+        return await prepare_export_search_shared(
+            index_selector=self.async_index_selector,
+            apply_datetime_filter=self.apply_datetime_filter,
+            search=search,
+            collection_ids=collection_ids,
+            datetime_search=datetime_search,
+            cql2_metadata=cql2_metadata,
+        )
 
     @abc.abstractmethod
     async def aggregate(
