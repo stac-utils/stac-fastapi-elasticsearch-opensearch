@@ -201,6 +201,25 @@ class TestTranslateExportResponse:
         assert out.headers["location"] == "/exports/abc/status?redirect=true"
         assert out.headers["retry-after"] == "5"
 
+    def test_non_ready_200_surfaces_error(self):
+        resp = _exporter_response(
+            200,
+            {
+                "state": "failed",
+                "error": {"code": "ExportFailed", "message": "disk blew up"},
+            },
+        )
+        with pytest.raises(HTTPException) as exc_info:
+            translate_export_response(resp)
+        assert exc_info.value.status_code == 502
+        assert exc_info.value.detail == "disk blew up"
+
+    def test_non_ready_200_without_error_is_502(self):
+        resp = _exporter_response(200, {"state": "running"})
+        with pytest.raises(HTTPException) as exc_info:
+            translate_export_response(resp)
+        assert exc_info.value.status_code == 502
+
     def test_hash_mismatch_is_500(self):
         resp = _exporter_response(
             400, {"detail": {"code": "HashMismatch", "message": "bad"}}

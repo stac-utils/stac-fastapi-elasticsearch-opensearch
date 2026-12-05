@@ -1448,6 +1448,8 @@ The exporter never redirects itself; `EXPORT_PUBLIC_BASE` controls the origin wr
 - **The whole matching set.** `limit`, `token` and `sortby` do not apply — paging is meaningless for a file. The exporter scans everything the query matches in `_shard_doc` order.
 - `EXPORT_MAX_ITEMS` caps the result set (default `500000`); a search matching more gets `413` with the estimated count. Set `EXPORT_APPLY_LIMIT=true` to also crop by the request's `limit`.
 - STAC `fields` projections are not passed through — exported items keep their full stored shape minus `EXPORT_STRIP_ROOT_FIELDS`/`EXPORT_STRIP_LINK_RELS` normalization (defaults strip the `collection_generation`/`bbox_shape` index internals and `self`/`root`/`parent`/`collection` links).
+- **Response-level shaping does not apply.** `EXCLUDED_FROM_ITEMS` is enforced by the API serializer, which exports bypass — the exporter materializes the raw `_source`. Do not rely on `EXCLUDED_FROM_ITEMS` to keep fields out of exported files; keep sensitive data out of the index (or out of a `HIDE_ITEM_PATH`-protected item) instead.
+- **Exports are content-addressed snapshots.** Identical searches within the exporter's `EXPORT_TTL_SECS` reuse the same file even if items changed — an export reflects the data at first request, not at download.
 - Error mapping: empty result `404`, over-limit `413`, full export queue `503` + `Retry-After`, exporter failures `502`.
 
 ### Running locally
@@ -1470,7 +1472,7 @@ The app services get `EXPORTER_URL=http://exporter-{es,os}:8001` (compose networ
 - **Proxied**: route `/exports/*` on the SFEOS origin (ingress/nginx) to the exporter and leave `EXPORT_PUBLIC_BASE` empty — host-relative `Location`s then work end-to-end. The proxy must pass `Range`/`Content-Range`/`Accept-Ranges`/`ETag`/`If-None-Match`/`If-Range`/`Cache-Control` unmodified and must not buffer responses — GeoParquet and FlatGeobuf readers issue real HTTP range fetches.
 
 > [!WARNING]
-> `/internal/v1/*` and `/healthz` on the exporter are unauthenticated — only ever expose `/exports/*` on a public origin. The compiled engine query is the security boundary for an export: any access-control filtering must be baked into the query SFEOS compiles (e.g. `HIDE_ITEM_PATH`, applied automatically).
+> `/internal/v1/*` and `/healthz` on the exporter are unauthenticated — only ever expose `/exports/*` on a public origin. Exported files are **bearer-by-URL**: anyone holding an `/exports/{hash}.{ext}` link can download it, so protect `/exports/*` with the same auth as the API if access is restricted. The compiled engine query is the security boundary for what goes *into* an export: any access-control filtering must be baked into the query SFEOS compiles (e.g. `HIDE_ITEM_PATH`, applied automatically). Filtering that happens anywhere else — gateways, serializers, post-processing — does not apply to exports.
 
 ## Redis for Navigation Configuration
 

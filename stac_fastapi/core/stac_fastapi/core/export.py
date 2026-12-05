@@ -299,8 +299,11 @@ def translate_export_response(resp: httpx.Response) -> Response:
             return RedirectResponse(
                 url=f"{public_base}{body['download_path']}", status_code=303
             )
+        error = body.get("error")
+        message = error.get("message") if isinstance(error, dict) else error
         raise HTTPException(
-            status_code=502, detail="Export service returned a failed job."
+            status_code=502,
+            detail=message or "Export service returned a failed job.",
         )
 
     if resp.status_code == 202 and isinstance(body, dict):
