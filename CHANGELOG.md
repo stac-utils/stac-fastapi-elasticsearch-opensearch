@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - `?f=parquet|fgb|ndjson` on `GET /search`, `POST /search` and `GET /collections/{collection_id}/items` delegates result materialization to a configured [sfeos-exporter](https://github.com/StacLabs/sfeos-exporter) sidecar and answers `303` to the generated file (or `202` to a job status URL while it runs). Exports cover the full matching set — `limit`, `token` and `sortby` do not apply — capped by `EXPORT_MAX_ITEMS` (default 500000; set `EXPORT_APPLY_LIMIT=true` to crop by the request `limit` instead). New settings: `EXPORTER_URL` (enables the feature), `EXPORT_PUBLIC_BASE` (origin clients use for `/exports/*`; empty expects `/exports` proxied on the SFEOS origin), `EXPORT_MAX_ITEMS`, `EXPORT_WAIT_SECS`, `EXPORT_FORMATS`, `EXPORT_STRIP_ROOT_FIELDS`, `EXPORT_STRIP_LINK_RELS`. `compose.yml` runs an exporter per backend on ports 8001/8002 (`SFEOS_EXPORTER_VERSION`, default 0.2.0).
 
+## [v8.6.1] - 2026-12-05
+
+### Fixed
+
+- Fixed `intersects` filters of type `GeometryCollection` failing with an HTTP 500 on `/search` and `/aggregate`: the `geometries` member is now converted and sent to Elasticsearch/OpenSearch instead of `"coordinates": null`. [#1068](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/1068)
+
 ## [v8.6.0] - 2026-12-02
 
 ### Added
@@ -1273,7 +1279,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Use genexp in execute_search and get_all_collections to return results.
 - Added db_to_stac serializer to item_collection method in core.py.
 
-[Unreleased]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.6.0...main
+[Unreleased]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.6.1...main
+[v8.6.1]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.6.0...v8.6.1
 [v8.6.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.5.0...v8.6.0
 [v8.5.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.4.0...v8.5.0
 [v8.4.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.3.0...v8.4.0
