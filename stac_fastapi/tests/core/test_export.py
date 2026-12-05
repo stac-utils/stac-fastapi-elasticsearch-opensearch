@@ -11,6 +11,7 @@ from stac_fastapi.core.export import (
     compute_query_hash,
     export_max_items,
     export_request_payload,
+    export_wait_secs,
     parse_export_format,
     run_export,
     translate_export_response,
@@ -121,6 +122,18 @@ class TestExportMaxItems:
         monkeypatch.setenv("EXPORT_APPLY_LIMIT", "true")
         monkeypatch.setenv("EXPORT_MAX_ITEMS", "5")
         assert export_max_items(limit=10) == 5
+
+    def test_max_items_out_of_range_clamps(self, monkeypatch):
+        monkeypatch.setenv("EXPORT_MAX_ITEMS", "0")
+        assert export_max_items(limit=None) == 1
+        monkeypatch.setenv("EXPORT_MAX_ITEMS", "99999999")
+        assert export_max_items(limit=None) == 10_000_000
+
+    def test_wait_secs_clamped(self, monkeypatch):
+        monkeypatch.setenv("EXPORT_WAIT_SECS", "999")
+        assert export_wait_secs() == 300
+        monkeypatch.setenv("EXPORT_WAIT_SECS", "-1")
+        assert export_wait_secs() == 0
 
 
 class TestExportRequestPayload:

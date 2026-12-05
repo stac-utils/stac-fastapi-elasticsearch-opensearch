@@ -37,7 +37,7 @@ from stac_fastapi.core.utilities import get_bool_env, get_int_env
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# Vendored from sfeos_exporter/hashing.py — keep in sync.
+# Vendored from sfeos_exporter/hashing.py @ v0.2.0 — keep in sync.
 # ---------------------------------------------------------------------------
 
 _SORTED_STRING_LIST_FIELDS = {
@@ -69,7 +69,7 @@ def canonical_hash_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "fields": payload.get("fields", {"include": [], "exclude": []}),
         "format": payload["format"],
         "indices": payload.get("indices", []),
-        "max_items": payload["max_items"],
+        "max_items": payload.get("max_items", 500000),
         "normalization": payload.get(
             "normalization",
             {"strip_link_rels": [], "strip_root_fields": []},
@@ -139,9 +139,23 @@ def export_max_items(limit: int | None) -> int:
     ``EXPORT_MAX_ITEMS`` (which must not exceed the exporter's own cap).
     """
     cap = get_int_env("EXPORT_MAX_ITEMS", default=DEFAULT_EXPORT_MAX_ITEMS)
+    # The exporter validates 1 <= max_items <= 10M; an out-of-range env value
+    # is a config error, so clamp it rather than failing every export with 422.
+    if cap < 1 or cap > 10_000_000:
+        logger.warning("EXPORT_MAX_ITEMS=%d out of range; clamping.", cap)
+        cap = min(max(cap, 1), 10_000_000)
     if get_bool_env("EXPORT_APPLY_LIMIT", default=False) and limit:
         return min(limit, cap)
     return cap
+
+
+def export_wait_secs() -> int:
+    """Seconds the exporter waits before answering 202 (0–300, clamped)."""
+    wait = get_int_env("EXPORT_WAIT_SECS", default=15)
+    if wait < 0 or wait > 300:
+        logger.warning("EXPORT_WAIT_SECS=%d out of range; clamping.", wait)
+        wait = min(max(wait, 0), 300)
+    return wait
 
 
 def _csv_env(name: str, default: list[str]) -> list[str]:
@@ -202,7 +216,7 @@ def export_request_payload(
             ),
         },
         "max_items": export_max_items(limit),
-        "wait_secs": get_int_env("EXPORT_WAIT_SECS", default=15),
+        "wait_secs": export_wait_secs(),
     }
     payload["query_hash"] = compute_query_hash(payload)
     return payload
