@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Fixed 
+
+- - Fixed `intersects` filters of type `GeometryCollection` failing with an HTTP 500 on `/search` and `/aggregate`: the `geometries` member is now converted and sent to Elasticsearch/OpenSearch instead of `"coordinates": null`. [#1068](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/1068)
+
 ## [v8.6.0] - 2026-12-02
 
 ### Added
