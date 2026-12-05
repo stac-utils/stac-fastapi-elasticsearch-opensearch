@@ -130,7 +130,7 @@ services:
     ports:
       - "8001:8001"
     volumes:
-      - ./export-data/es:/data/exports
+      - exporter_data_es:/data/exports
     depends_on:
       elasticsearch:
         condition: service_started
@@ -146,7 +146,7 @@ services:
     ports:
       - "8002:8001"
     volumes:
-      - ./export-data/os:/data/exports
+      - exporter_data_os:/data/exports
     depends_on:
       opensearch:
         condition: service_started
@@ -161,3 +161,5 @@ services:
     command: redis-server
 volumes:
   redis_test_data:
+  exporter_data_es:
+  exporter_data_os:
