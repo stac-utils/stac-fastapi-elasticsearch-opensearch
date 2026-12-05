@@ -161,6 +161,44 @@ def _alias_index_names_sync(client: Any, alias: str) -> list[str]:
     return list(resp.keys())
 
 
+async def _alias_mget(client: Any, alias: str, doc_id: str) -> list[dict]:
+    resp = await client.mget(
+        body={
+            "docs": [
+                {"_index": index, "_id": doc_id, "_source": False}
+                for index in await _alias_index_names(client, alias)
+            ]
+        }
+    )
+    return resp.get("docs", [])
+
+
+def _exists(docs: list[dict]) -> bool:
+    """Whether any ``mget`` doc was found; raise if none was and a lookup failed."""
+    if any(doc.get("found") for doc in docs):
+        return True
+    if failure := _lookup_failure(docs):
+        raise failure
+    return False
+
+
+def _lookup_failure(docs: list[dict]) -> RuntimeError | None:
+    """Return an error naming the ``mget`` docs that report a failed lookup."""
+    # An index deleted after alias resolution provably holds no copy: a clean miss.
+    failed = [
+        doc
+        for doc in docs
+        if "error" in doc and doc["error"].get("type") != "index_not_found_exception"
+    ]
+    if not failed:
+        return None
+    first = failed[0]
+    return RuntimeError(
+        f"Real-time lookup failed for {len(failed)} doc(s); first: "
+        f"{first.get('_id')} in {first.get('_index')}: {first['error']}"
+    )
+
+
 async def find_item_in_alias(
     client: Any, alias: str, doc_id: str
 ) -> dict[str, Any] | None:
@@ -182,6 +220,8 @@ async def find_item_in_alias(
 
     Raises:
         The search engine's NotFoundError when no index carries the alias.
+        RuntimeError when no index holds the document and the lookup failed
+            for one, so an unreadable copy is never reported as absent.
 
     Note:
         This is a check-then-act: a concurrent write can insert the same
@@ -198,9 +238,12 @@ async def find_item_in_alias(
             ]
         }
     )
-    for doc in resp.get("docs", []):
+    docs = resp.get("docs", [])
+    for doc in docs:
         if doc.get("found") and doc.get("_source") is not None:
             return doc
+    if failure := _lookup_failure(docs):
+        raise failure
     return None
 
 
@@ -221,16 +264,13 @@ async def find_item_indexes_in_alias(client: Any, alias: str, doc_id: str) -> li
 
     Raises:
         The search engine's NotFoundError when no index carries the alias.
+        RuntimeError when the lookup failed for any index, so a caller acting
+            on every copy never skips one it could not read.
     """
-    resp = await client.mget(
-        body={
-            "docs": [
-                {"_index": index, "_id": doc_id, "_source": False}
-                for index in await _alias_index_names(client, alias)
-            ]
-        }
-    )
-    return [doc["_index"] for doc in resp.get("docs", []) if doc.get("found")]
+    docs = await _alias_mget(client, alias, doc_id)
+    if failure := _lookup_failure(docs):
+        raise failure
+    return [doc["_index"] for doc in docs if doc.get("found")]
 
 
 async def check_item_exists_in_alias(client: Any, alias: str, doc_id: str) -> bool:
@@ -249,8 +289,9 @@ async def check_item_exists_in_alias(client: Any, alias: str, doc_id: str) -> bo
 
     Raises:
         The search engine's NotFoundError when no index carries the alias.
+        RuntimeError when no index holds the item and the lookup failed for one.
     """
-    return bool(await find_item_indexes_in_alias(client, alias, doc_id))
+    return _exists(await _alias_mget(client, alias, doc_id))
 
 
 def check_item_exists_in_alias_sync(client: Any, alias: str, doc_id: str) -> bool:
@@ -269,6 +310,7 @@ def check_item_exists_in_alias_sync(client: Any, alias: str, doc_id: str) -> boo
 
     Raises:
         The search engine's NotFoundError when no index carries the alias.
+        RuntimeError when no index holds the item and the lookup failed for one.
     """
     resp = client.mget(
         body={
@@ -278,7 +320,7 @@ def check_item_exists_in_alias_sync(client: Any, alias: str, doc_id: str) -> boo
             ]
         }
     )
-    return any(doc.get("found") for doc in resp.get("docs", []))
+    return _exists(resp.get("docs", []))
 
 
 async def find_existing_item_ids(
@@ -304,6 +346,8 @@ async def find_existing_item_ids(
 
     Raises:
         The search engine's NotFoundError when no index carries the alias.
+        RuntimeError when the lookup of an ID failed in an index and no other
+            index holds it, so a possible duplicate is never reported as new.
 
     Note:
         This is a check-then-act: a concurrent write can insert the same
@@ -317,7 +361,7 @@ async def find_existing_item_ids(
     doc_ids = list(dict.fromkeys(doc_ids))
     indices = await _alias_index_names(client, alias)
 
-    async def _find_in_index(index: str) -> set[str]:
+    async def _find_in_index(index: str) -> tuple[set[str], list[dict]]:
         resp = await client.mget(
             body={
                 "docs": [
@@ -326,13 +370,20 @@ async def find_existing_item_ids(
                 ]
             }
         )
-        return {doc["_id"] for doc in resp.get("docs", []) if doc.get("found")}
+        docs = resp.get("docs", [])
+        found = {doc["_id"] for doc in docs if doc.get("found")}
+        return found, [doc for doc in docs if "error" in doc]
 
     existing: set[str] = set()
-    for found_ids in await asyncio.gather(
+    failed: list[dict] = []
+    for found_ids, failed_docs in await asyncio.gather(
         *(_find_in_index(index) for index in indices)
     ):
         existing.update(found_ids)
+        failed.extend(failed_docs)
+    unresolved = [doc for doc in failed if doc.get("_id") not in existing]
+    if failure := _lookup_failure(unresolved):
+        raise failure
     return existing
 
 

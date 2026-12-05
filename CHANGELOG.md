@@ -11,6 +11,22 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - - Fixed `intersects` filters of type `GeometryCollection` failing with an HTTP 500 on `/search` and `/aggregate`: the `geometries` member is now converted and sent to Elasticsearch/OpenSearch instead of `"coordinates": null`. [#1068](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/1068)
 
+## [v8.6.0] - 2026-12-02
+
+### Added
+
+- `STAC_VALIDATOR_CACHE_DIR` configures the stac-validator disk schema cache. Fill it at image-build time with `stac-validator prefetch` on an example Item and Collection for each set of extensions you write, so validated writes read schemas from disk instead of downloading them. [#1069](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/1069)
+
+### Changed
+
+- With `ROOT_QUERYABLES_UNION=true`, the root `/queryables` unions the `enum` values of a property across collections whose definitions agree on `type` and `$ref`, instead of keeping only the first collection's values. A collection whose field can't be enumerated (for example over the unique-value cap) drops `enum` from the union, wherever it resolves, since a subset would wrongly suggest its values are excluded. [#834](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/834)
+- The `validator` extra now requires `stac-valid>=4.9.0,<4.10`, the first release with `stac-validator prefetch`. [#1069](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/1069)
+
+### Fixed
+
+- The real-time item lookups no longer read an `mget` error for an index as "not there". `DELETE /collections/{collection_id}/items/{item_id}` without `If-Match` now fails with `500` when the lookup errors on any index. Before, an error on every index answered `404`, which a client that treats `404` as already deleted acks, and an error on one of several copies deleted only the readable ones. Under datetime index filtering, an item read, create, update or bulk create that can't confirm the item is absent fails the same way instead of writing a possible duplicate or answering `404`. A copy found in any index still counts as present, and an index deleted after the alias was resolved counts as not holding the item. [#1070](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/issues/1070)
+- With `ROOT_QUERYABLES_UNION=true`, a collection whose alias denies the mapping read (`403`) stays in the root schema when its group's mapping is read another way. A second `403` in a group backed by a single index reads that index's mapping by name, as before alias reads, so a key denied on every alias but allowed to read the index costs three mapping requests per group instead of one per collection, and the group is no longer dropped. If the index can't be read either, the walk goes on through the remaining aliases. Whichever read succeeds, the group keeps every collection except those whose alias returned `404`; before, a read through a later alias left out the collections denied before it. [#1072](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/issues/1072)
+
 ## [v8.5.0] - 2026-11-30
 
 ### Breaking Changes
@@ -1257,7 +1273,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Use genexp in execute_search and get_all_collections to return results.
 - Added db_to_stac serializer to item_collection method in core.py.
 
-[Unreleased]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.5.0...main
+[Unreleased]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.6.0...main
+[v8.6.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.5.0...v8.6.0
 [v8.5.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.4.0...v8.5.0
 [v8.4.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.3.0...v8.4.0
 [v8.3.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.2.0...v8.3.0
