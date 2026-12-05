@@ -165,6 +165,19 @@ def _csv_env(name: str, default: list[str]) -> list[str]:
     return [v.strip() for v in raw.split(",") if v.strip()]
 
 
+def _excluded_source_fields() -> list[str]:
+    """``EXCLUDED_FROM_ITEMS`` fields, dropped at the engine via ``_source``.
+
+    Exclusion paths are item-root-relative (``properties.x``, ``assets.y``) —
+    the same paths the stored ``_source`` uses — and the search engines'
+    ``_source.excludes`` supports them verbatim (dotted paths, wildcards), so
+    exclusions apply to exports exactly as they do to API responses. The
+    exporter force-includes STAC-required root fields but still honors the
+    excluded subtrees beneath them.
+    """
+    return _csv_env("EXCLUDED_FROM_ITEMS", [])
+
+
 def parse_export_format(request: Request) -> str | None:
     """Return the export format requested via ``?f=``, or None for JSON.
 
@@ -206,7 +219,7 @@ def export_request_payload(
         "indices": indices,
         "query": query,
         "sort": EXPORT_SORT,
-        "fields": {"include": [], "exclude": []},
+        "fields": {"include": [], "exclude": _excluded_source_fields()},
         "normalization": {
             "strip_root_fields": _csv_env(
                 "EXPORT_STRIP_ROOT_FIELDS", DEFAULT_STRIP_ROOT_FIELDS

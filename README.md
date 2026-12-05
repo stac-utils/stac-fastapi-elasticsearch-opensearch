@@ -1448,7 +1448,7 @@ The exporter never redirects itself; `EXPORT_PUBLIC_BASE` controls the origin wr
 - **The whole matching set.** `limit`, `token` and `sortby` do not apply — paging is meaningless for a file. The exporter scans everything the query matches in `_shard_doc` order.
 - `EXPORT_MAX_ITEMS` caps the result set (default `500000`); a search matching more gets `413` with the estimated count. Set `EXPORT_APPLY_LIMIT=true` to also crop by the request's `limit`.
 - STAC `fields` projections are not passed through — exported items keep their full stored shape minus `EXPORT_STRIP_ROOT_FIELDS`/`EXPORT_STRIP_LINK_RELS` normalization (defaults strip the `collection_generation`/`bbox_shape` index internals and `self`/`root`/`parent`/`collection` links).
-- **Response-level shaping does not apply.** `EXCLUDED_FROM_ITEMS` is enforced by the API serializer, which exports bypass — the exporter materializes the raw `_source`. Do not rely on `EXCLUDED_FROM_ITEMS` to keep fields out of exported files; keep sensitive data out of the index (or out of a `HIDE_ITEM_PATH`-protected item) instead.
+- **`EXCLUDED_FROM_ITEMS` is honored at the engine.** Its item-root-relative paths (`properties.x`, `assets.y`) are sent as `_source.excludes` on the export scan — the fields never leave Elasticsearch/OpenSearch. Other response-level shaping (serializers, extensions that rewrite items after fetch) does **not** apply.
 - **Exports are content-addressed snapshots.** Identical searches within the exporter's `EXPORT_TTL_SECS` reuse the same file even if items changed — an export reflects the data at first request, not at download.
 - Error mapping: empty result `404`, over-limit `413`, full export queue `503` + `Retry-After`, exporter failures `502`.
 

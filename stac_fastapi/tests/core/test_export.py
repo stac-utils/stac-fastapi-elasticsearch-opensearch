@@ -157,6 +157,23 @@ class TestExportRequestPayload:
         # normalization strips index-internal fields
         assert "collection_generation" in payload["normalization"]["strip_root_fields"]
 
+    def test_excluded_from_items_maps_to_source_excludes(self, monkeypatch):
+        monkeypatch.setenv(
+            "EXCLUDED_FROM_ITEMS", "properties.private, assets.internal, ,"
+        )
+        payload = export_request_payload(
+            format="ndjson",
+            indices=["items-a"],
+            query={"match_all": {}},
+            limit=None,
+        )
+        assert payload["fields"]["exclude"] == [
+            "properties.private",
+            "assets.internal",
+        ]
+        # the exclusion set is part of the hashed payload
+        assert compute_query_hash(payload) == payload["query_hash"]
+
 
 def _exporter_response(
     status_code: int, body: dict, headers: dict | None = None
