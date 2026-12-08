@@ -1462,6 +1462,12 @@ docker compose up -d opensearch exporter-os app-opensearch
 curl -L "http://localhost:8082/search?f=parquet" -o items.parquet
 ```
 
+Inspect the result with `scripts/inspect_export.py` (needs geopandas):
+
+```bash
+uv run --with "geopandas,pyarrow,pyogrio" python scripts/inspect_export.py items.parquet
+```
+
 The app services get `EXPORTER_URL=http://exporter-{es,os}:8001` (compose network) and `EXPORT_PUBLIC_BASE=http://localhost:{8001,8002}` out of the box. The exporter's `DB_URL` must point at the same backend SFEOS queries — `DB_FLAVOR: auto` detects Elasticsearch vs OpenSearch.
 
 ### Serving downloads
