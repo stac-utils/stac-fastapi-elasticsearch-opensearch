@@ -376,8 +376,12 @@ def get_dynamic_template(
 # So create our own Protocol for typing
 # Point | MultiPoint | LineString | MultiLineString | Polygon | MultiPolygon | GeometryCollection
 class Geometry(Protocol):  # noqa
+    """GeoJSON-like geometry.
+    Every geometry has a ``type``. Most types also carry ``coordinates``;
+    a ``GeometryCollection`` carries ``geometries`` instead.
+    """
+
     type: str
-    coordinates: Any
 
 
 COLLECTIONS_INDEX = os.getenv("STAC_COLLECTIONS_INDEX", "collections")

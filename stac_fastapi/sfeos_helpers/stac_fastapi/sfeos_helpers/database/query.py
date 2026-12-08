@@ -297,6 +297,34 @@ def _serialize_coordinates(coords: Any) -> Any:
         return coords
 
 
+def _geometry_to_dict(geometry: Any) -> dict:
+    """Return a GeoJSON-like dict from a dict, a pydantic model or a duck-typed geometry."""
+    if isinstance(geometry, dict):
+        return geometry
+    if hasattr(geometry, "model_dump"):
+        return geometry.model_dump()
+    return {
+        "type": geometry.type,
+        "coordinates": getattr(geometry, "coordinates", None),
+        "geometries": getattr(geometry, "geometries", []),
+    }
+
+
+def _build_shape(geometry: Any) -> dict:
+    """Build the ``shape`` of a geo_shape query from a GeoJSON-like geometry."""
+    geom = _geometry_to_dict(geometry)
+    geom_type = geom.get("type", "").lower()
+    if geom_type == "geometrycollection":
+        return {
+            "type": geom_type,
+            "geometries": [_build_shape(g) for g in geom.get("geometries") or []],
+        }
+    return {
+        "type": geom_type,
+        "coordinates": _serialize_coordinates(geom.get("coordinates")),
+    }
+
+
 def apply_intersects_filter_shared(
     intersects: Geometry,
 ) -> dict[str, dict]:
@@ -313,31 +341,14 @@ def apply_intersects_filter_shared(
         This function creates a geo_shape filter configuration to find documents that intersect
         with the specified geometry. The returned dictionary should be wrapped in a Q object
         when applied to a search.
+        The geometry can be a dict, pydantic model, or object.
+        For GeometryCollection, each member will be translated accordingly
     """
     # Handle both dict and Pydantic model cases
-    if isinstance(intersects, dict):
-        geom_type = intersects.get("type", "").lower()
-        coordinates = intersects.get("coordinates")
-    else:
-        # Convert Pydantic model to dict to ensure proper serialization
-        if hasattr(intersects, "model_dump"):
-            geom_dict = intersects.model_dump()
-            geom_type = geom_dict.get("type", "").lower()
-            coordinates = geom_dict.get("coordinates")
-        else:
-            geom_type = intersects.type.lower()
-            coordinates = intersects.coordinates
-
-    # Ensure coordinates are serializable (convert Pydantic models to plain types)
-    coordinates = _serialize_coordinates(coordinates)
-
     return {
         "geo_shape": {
             "geometry": {
-                "shape": {
-                    "type": geom_type,
-                    "coordinates": coordinates,
-                },
+                "shape": _build_shape(intersects),
                 "relation": "intersects",
             }
         }

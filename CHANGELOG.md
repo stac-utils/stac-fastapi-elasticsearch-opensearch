@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 - Rate-limited requests now return `429 Too Many Requests` instead of `500` — `RateLimitExceeded` was raised inside the middleware layer, out of reach of the route exception handler.
 
+## [v8.6.1] - 2026-12-05
+
+### Fixed
+
+- Fixed `intersects` filters of type `GeometryCollection` failing with an HTTP 500 on `/search` and `/aggregate`: the `geometries` member is now converted and sent to Elasticsearch/OpenSearch instead of `"coordinates": null`. [#1068](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/1068)
+
 ## [v8.6.0] - 2026-12-02
 
 ### Added
@@ -1278,7 +1284,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Use genexp in execute_search and get_all_collections to return results.
 - Added db_to_stac serializer to item_collection method in core.py.
 
-[Unreleased]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.6.0...main
+[Unreleased]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.6.1...main
+[v8.6.1]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.6.0...v8.6.1
 [v8.6.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.5.0...v8.6.0
 [v8.5.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.4.0...v8.5.0
 [v8.4.0]: https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/compare/v8.3.0...v8.4.0
