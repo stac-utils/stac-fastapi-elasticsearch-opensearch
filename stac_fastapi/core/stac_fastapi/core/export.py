@@ -280,7 +280,14 @@ async def run_export(
             detail="Exports require httpx; install stac-fastapi-core[exporter].",
         )
 
-    payload = export_request_payload(format, indices, query, limit)
+    try:
+        payload = export_request_payload(format, indices, query, limit)
+        body_bytes = orjson.dumps(payload)
+    except TypeError as e:
+        logger.error("Export payload for %s is not JSON-serializable: %s", base, e)
+        raise HTTPException(
+            status_code=502, detail="Export request could not be serialized."
+        )
     wait_secs = payload["wait_secs"]
 
     owns_client = client is None
@@ -289,9 +296,13 @@ async def run_export(
     try:
         resp = await client.post(
             f"{base}{EXPORT_ENDPOINT}",
-            content=orjson.dumps(payload),
+            content=body_bytes,
             headers={"content-type": "application/json"},
         )
+    except httpx.InvalidURL:
+        # Not an HTTPError subclass — a malformed EXPORTER_URL would 500.
+        logger.error("EXPORTER_URL %r produced an invalid request URL", base)
+        raise HTTPException(status_code=502, detail="Export service is misconfigured.")
     except httpx.HTTPError as e:
         logger.error("Export request to %s failed: %s", base, e)
         raise HTTPException(status_code=502, detail="Export service unavailable.")

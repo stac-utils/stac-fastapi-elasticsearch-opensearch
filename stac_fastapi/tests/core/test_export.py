@@ -353,3 +353,27 @@ async def test_run_export_unreachable_is_502(monkeypatch):
                 "parquet", ["items-a"], {"match_all": {}}, 10, client=client
             )
     assert exc_info.value.status_code == 502
+
+
+@pytest.mark.asyncio
+async def test_run_export_invalid_exporter_url_is_502(monkeypatch):
+    """A malformed EXPORTER_URL raises httpx.InvalidURL — not an HTTPError —
+    and must not surface as a 500."""
+    monkeypatch.setenv("EXPORTER_URL", "http://x:badport")
+
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(HTTPException) as exc_info:
+            await run_export(
+                "parquet", ["items-a"], {"match_all": {}}, 10, client=client
+            )
+    assert exc_info.value.status_code == 502
+
+
+@pytest.mark.asyncio
+async def test_run_export_unserializable_query_is_502(monkeypatch):
+    """A non-serializable query value must not escape as a 500."""
+    monkeypatch.setenv("EXPORTER_URL", "http://exporter")
+
+    with pytest.raises(HTTPException) as exc_info:
+        await run_export("parquet", ["items-a"], {"bad": object()}, 10)
+    assert exc_info.value.status_code == 502
