@@ -192,10 +192,7 @@ def parse_export_format(request: Request) -> str | None:
 
     Raises:
         HTTPException: 400 if ``f`` is neither a JSON alias nor an enabled
-            export format (exporter configured); 501 when
-            ``STAC_INDEX_ASSETS=true`` — exports need the stored ``assets``
-            dict shape that mode replaces with an ``es_key`` array, which
-            would also defeat ``assets.*`` exclusions.
+            export format (exporter configured).
     """
     f = request.query_params.get("f")
     if not f:
@@ -211,11 +208,6 @@ def parse_export_format(request: Request) -> str | None:
         raise HTTPException(
             status_code=400,
             detail=f"Unsupported format parameter f='{f}'. Supported values: {supported}",
-        )
-    if get_bool_env("STAC_INDEX_ASSETS", default=False):
-        raise HTTPException(
-            status_code=501,
-            detail="Exports are not supported while STAC_INDEX_ASSETS=true.",
         )
     return f
 

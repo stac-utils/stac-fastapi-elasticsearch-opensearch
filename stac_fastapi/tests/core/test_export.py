@@ -123,14 +123,12 @@ class TestParseExportFormat:
         assert exc_info.value.status_code == 400
         assert parse_export_format(_request("fgb")) == "fgb"
 
-    def test_index_assets_mode_is_501(self, monkeypatch):
-        """STAC_INDEX_ASSETS stores assets as an es_key array — the export
-        path skips the serializer that restores the dict shape, so assets.*
-        exclusions would silently not apply."""
+    def test_index_assets_mode_allowed(self, monkeypatch):
+        """STAC_INDEX_ASSETS stores assets as an es_key array — exporter
+        >= 0.3.2 reshapes it client-side and applies assets.* exclusions
+        itself, so the mode no longer blocks exports."""
         monkeypatch.setenv("STAC_INDEX_ASSETS", "true")
-        with pytest.raises(HTTPException) as exc_info:
-            parse_export_format(_request("parquet"))
-        assert exc_info.value.status_code == 501
+        assert parse_export_format(_request("parquet")) == "parquet"
 
 
 class TestExportMaxItems:

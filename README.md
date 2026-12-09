@@ -1450,7 +1450,7 @@ The exporter never redirects itself; `EXPORT_PUBLIC_BASE` controls the origin wr
 - `EXPORT_MAX_ITEMS` caps the result set (default `500000`); a search matching more gets `413` with the estimated count. Set `EXPORT_APPLY_LIMIT=true` to also crop by the request's `limit`.
 - STAC `fields` projections are not passed through — exported items keep their full stored shape minus `EXPORT_STRIP_ROOT_FIELDS`/`EXPORT_STRIP_LINK_RELS` normalization (defaults strip the `collection_generation`/`bbox_shape` index internals and `self`/`root`/`parent`/`collection` links).
 - **`EXCLUDED_FROM_ITEMS` is honored at the engine.** Its item-root-relative paths (`properties.x`, `assets.y`) are sent as `_source.excludes` on the export scan — the fields never leave Elasticsearch/OpenSearch. Other response-level shaping (serializers, extensions that rewrite items after fetch) does **not** apply.
-- **`STAC_INDEX_ASSETS=true` disables exports.** That mode stores `assets` as an `es_key` array which only the API serializer reshapes into a STAC asset dict — exports would emit the stored array shape and `assets.*` exclusions would never match, leaking excluded assets. `?f=` answers `501` until the exporter can rebuild the dict and apply the exclusions itself.
+- **`STAC_INDEX_ASSETS=true` requires exporter >= 0.3.2.** That mode stores `assets` as an `es_key` array rather than the STAC dict — the exporter rebuilds the dict shape client-side and applies `assets.*` exclusions itself (older releases would emit the stored array and never match those exclusions).
 - **Exports are content-addressed snapshots.** Identical searches within the exporter's `EXPORT_TTL_SECS` reuse the same file even if items changed — an export reflects the data at first request, not at download.
 - Error mapping: empty result `404`, over-limit `413`, full export queue `503` + `Retry-After`, exporter failures `502`.
 
@@ -1458,7 +1458,7 @@ Export support needs `httpx`, shipped as an optional extra — install `stac-fas
 
 ### Running locally
 
-`compose.yml` runs one exporter per backend (`exporter-es` → `localhost:8001`, `exporter-os` → `localhost:8002`; image `ghcr.io/staclabs/sfeos-exporter`, pinned by `SFEOS_EXPORTER_VERSION`, default `0.3.1`):
+`compose.yml` runs one exporter per backend (`exporter-es` → `localhost:8001`, `exporter-os` → `localhost:8002`; image `ghcr.io/staclabs/sfeos-exporter`, pinned by `SFEOS_EXPORTER_VERSION`, default `0.3.2`):
 
 ```bash
 docker compose up -d opensearch exporter-os app-opensearch
