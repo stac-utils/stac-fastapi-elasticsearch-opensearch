@@ -1452,6 +1452,8 @@ The exporter never redirects itself; `EXPORT_PUBLIC_BASE` controls the origin wr
 - **Exports are content-addressed snapshots.** Identical searches within the exporter's `EXPORT_TTL_SECS` reuse the same file even if items changed — an export reflects the data at first request, not at download.
 - Error mapping: empty result `404`, over-limit `413`, full export queue `503` + `Retry-After`, exporter failures `502`.
 
+Export support needs `httpx`, shipped as an optional extra — install `stac-fastapi-elasticsearch[exporter]` or `stac-fastapi-opensearch[exporter]` (the provided Dockerfiles include it). Without the extra, `?f=` requests return `501`; without `EXPORTER_URL` they return `501` regardless.
+
 ### Running locally
 
 `compose.yml` runs one exporter per backend (`exporter-es` → `localhost:8001`, `exporter-os` → `localhost:8002`; image `ghcr.io/staclabs/sfeos-exporter`, pinned by `SFEOS_EXPORTER_VERSION`, default `0.2.0`):

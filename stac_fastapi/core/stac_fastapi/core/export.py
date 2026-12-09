@@ -21,18 +21,22 @@ The ``compute_query_hash`` helpers below are vendored verbatim from
 implementations must produce byte-identical canonical payloads.
 """
 
+from __future__ import annotations
+
 import hashlib
 import logging
 import os
 from copy import deepcopy
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import orjson
 from fastapi import HTTPException, Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from stac_fastapi.core.utilities import get_bool_env, get_int_env
+
+if TYPE_CHECKING:
+    import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -266,6 +270,14 @@ async def run_export(
         raise HTTPException(
             status_code=501,
             detail="Exports are not enabled on this server.",
+        )
+
+    try:
+        import httpx
+    except ImportError:
+        raise HTTPException(
+            status_code=501,
+            detail="Exports require httpx; install stac-fastapi-core[exporter].",
         )
 
     payload = export_request_payload(format, indices, query, limit)

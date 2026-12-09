@@ -58,6 +58,9 @@ docs = [
     "mkdocs-material>=9.0,<9.9",
     "pdocs~=1.2.0",
 ]
+exporter = [
+    "stac-fastapi-core[exporter]==8.6.1",
+]
 redis = [
     "stac-fastapi-core[redis]==8.6.1",
 ]

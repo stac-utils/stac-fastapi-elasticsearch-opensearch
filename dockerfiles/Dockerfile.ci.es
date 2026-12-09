@@ -13,7 +13,7 @@ COPY . /app/
 
 RUN pip3 install --no-cache-dir -e ./stac_fastapi/core[catalogs] && \
     pip3 install --no-cache-dir -e ./stac_fastapi/sfeos_helpers && \
-    pip3 install --no-cache-dir ./stac_fastapi/elasticsearch[server]
+    pip3 install --no-cache-dir ./stac_fastapi/elasticsearch[server,exporter]
 
 USER root
 
