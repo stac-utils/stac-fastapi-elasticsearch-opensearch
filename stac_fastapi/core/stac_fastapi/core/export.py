@@ -185,9 +185,17 @@ def _excluded_source_fields() -> list[str]:
 def parse_export_format(request: Request) -> str | None:
     """Return the export format requested via ``?f=``, or None for JSON.
 
+    When no exporter is configured, unrecognized ``f`` values are ignored
+    (as releases without export support did); recognized export formats
+    still return the format so ``run_export`` can answer 501. With an
+    exporter configured, unknown ``f`` values are a strict 400.
+
     Raises:
         HTTPException: 400 if ``f`` is neither a JSON alias nor an enabled
-            export format.
+            export format (exporter configured); 501 when
+            ``STAC_INDEX_ASSETS=true`` — exports need the stored ``assets``
+            dict shape that mode replaces with an ``es_key`` array, which
+            would also defeat ``assets.*`` exclusions.
     """
     f = request.query_params.get("f")
     if not f:
@@ -197,10 +205,17 @@ def parse_export_format(request: Request) -> str | None:
         return None
     formats = export_formats()
     if f not in formats:
+        if exporter_url() is None:
+            return None
         supported = ", ".join(sorted({"json", *formats}))
         raise HTTPException(
             status_code=400,
             detail=f"Unsupported format parameter f='{f}'. Supported values: {supported}",
+        )
+    if get_bool_env("STAC_INDEX_ASSETS", default=False):
+        raise HTTPException(
+            status_code=501,
+            detail="Exports are not supported while STAC_INDEX_ASSETS=true.",
         )
     return f
 

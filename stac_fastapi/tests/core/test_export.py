@@ -95,18 +95,42 @@ class TestParseExportFormat:
     def test_enabled_formats(self, f):
         assert parse_export_format(_request(f)) == f.lower()
 
-    def test_unknown_format_is_400(self):
+    def test_unknown_format_is_400(self, monkeypatch):
+        monkeypatch.setenv("EXPORTER_URL", "http://exporter")
         with pytest.raises(HTTPException) as exc_info:
             parse_export_format(_request("csv"))
         assert exc_info.value.status_code == 400
         assert "parquet" in exc_info.value.detail
 
+    def test_unknown_format_ignored_without_exporter(self, monkeypatch):
+        """No EXPORTER_URL: unknown f is ignored for back-compat — releases
+        without export support ignored f entirely (f=html etc.)."""
+        monkeypatch.delenv("EXPORTER_URL", raising=False)
+        assert parse_export_format(_request("csv")) is None
+        assert parse_export_format(_request("html")) is None
+
+    def test_export_format_still_surfaces_without_exporter(self, monkeypatch):
+        """f=parquet with no EXPORTER_URL still returns the format so
+        run_export can answer 501 rather than silently ignoring it."""
+        monkeypatch.delenv("EXPORTER_URL", raising=False)
+        assert parse_export_format(_request("parquet")) == "parquet"
+
     def test_disabled_format_is_400(self, monkeypatch):
+        monkeypatch.setenv("EXPORTER_URL", "http://exporter")
         monkeypatch.setenv("EXPORT_FORMATS", "fgb")
         with pytest.raises(HTTPException) as exc_info:
             parse_export_format(_request("parquet"))
         assert exc_info.value.status_code == 400
         assert parse_export_format(_request("fgb")) == "fgb"
+
+    def test_index_assets_mode_is_501(self, monkeypatch):
+        """STAC_INDEX_ASSETS stores assets as an es_key array — the export
+        path skips the serializer that restores the dict shape, so assets.*
+        exclusions would silently not apply."""
+        monkeypatch.setenv("STAC_INDEX_ASSETS", "true")
+        with pytest.raises(HTTPException) as exc_info:
+            parse_export_format(_request("parquet"))
+        assert exc_info.value.status_code == 501
 
 
 class TestExportMaxItems:

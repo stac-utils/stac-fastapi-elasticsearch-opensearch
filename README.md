@@ -1431,8 +1431,9 @@ SFEOS can export search results as downloadable files instead of inline JSON by 
 - `GET /search?f=parquet`
 - `POST /search?f=fgb` (`f` is a query parameter, not part of the POST body)
 - `GET /collections/{collection_id}/items?f=ndjson`
+- `GET`/`POST /catalogs/{catalog_id}/search?f=parquet` — catalogs-scoped search delegates to the same code path
 
-`f=json`/`geojson` (or no `f`) returns the usual `ItemCollection`. Unknown or disabled formats get `400` listing the supported values. Single-item GETs don't export: `GET /collections/{id}/items/{iid}?f=parquet` → `400`.
+`f=json`/`geojson` (or no `f`) returns the usual `ItemCollection`. With an exporter configured, unknown or disabled formats get `400` listing the supported values; without `EXPORTER_URL` an unrecognized `f` is ignored, matching releases without export support. Single-item GETs don't export: `GET /collections/{id}/items/{iid}?f=parquet` → `400`.
 
 ### How it works
 
@@ -1449,6 +1450,7 @@ The exporter never redirects itself; `EXPORT_PUBLIC_BASE` controls the origin wr
 - `EXPORT_MAX_ITEMS` caps the result set (default `500000`); a search matching more gets `413` with the estimated count. Set `EXPORT_APPLY_LIMIT=true` to also crop by the request's `limit`.
 - STAC `fields` projections are not passed through — exported items keep their full stored shape minus `EXPORT_STRIP_ROOT_FIELDS`/`EXPORT_STRIP_LINK_RELS` normalization (defaults strip the `collection_generation`/`bbox_shape` index internals and `self`/`root`/`parent`/`collection` links).
 - **`EXCLUDED_FROM_ITEMS` is honored at the engine.** Its item-root-relative paths (`properties.x`, `assets.y`) are sent as `_source.excludes` on the export scan — the fields never leave Elasticsearch/OpenSearch. Other response-level shaping (serializers, extensions that rewrite items after fetch) does **not** apply.
+- **`STAC_INDEX_ASSETS=true` disables exports.** That mode stores `assets` as an `es_key` array which only the API serializer reshapes into a STAC asset dict — exports would emit the stored array shape and `assets.*` exclusions would never match, leaking excluded assets. `?f=` answers `501` until the exporter can rebuild the dict and apply the exclusions itself.
 - **Exports are content-addressed snapshots.** Identical searches within the exporter's `EXPORT_TTL_SECS` reuse the same file even if items changed — an export reflects the data at first request, not at download.
 - Error mapping: empty result `404`, over-limit `413`, full export queue `503` + `Retry-After`, exporter failures `502`.
 
