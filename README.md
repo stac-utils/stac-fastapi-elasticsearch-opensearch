@@ -1456,7 +1456,7 @@ Export support needs `httpx`, shipped as an optional extra — install `stac-fas
 
 ### Running locally
 
-`compose.yml` runs one exporter per backend (`exporter-es` → `localhost:8001`, `exporter-os` → `localhost:8002`; image `ghcr.io/staclabs/sfeos-exporter`, pinned by `SFEOS_EXPORTER_VERSION`, default `0.2.0`):
+`compose.yml` runs one exporter per backend (`exporter-es` → `localhost:8001`, `exporter-os` → `localhost:8002`; image `ghcr.io/staclabs/sfeos-exporter`, pinned by `SFEOS_EXPORTER_VERSION`, default `0.3.1`):
 
 ```bash
 docker compose up -d opensearch exporter-os app-opensearch

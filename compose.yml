@@ -123,7 +123,7 @@ services:
 
   exporter-es:
     container_name: sfeos-exporter-es
-    image: ghcr.io/staclabs/sfeos-exporter:${SFEOS_EXPORTER_VERSION:-0.3.0}
+    image: ghcr.io/staclabs/sfeos-exporter:${SFEOS_EXPORTER_VERSION:-0.3.1}
     environment:
       DB_URL: http://elasticsearch:9200
       DB_FLAVOR: auto
@@ -141,7 +141,7 @@ services:
 
   exporter-os:
     container_name: sfeos-exporter-os
-    image: ghcr.io/staclabs/sfeos-exporter:${SFEOS_EXPORTER_VERSION:-0.3.0}
+    image: ghcr.io/staclabs/sfeos-exporter:${SFEOS_EXPORTER_VERSION:-0.3.1}
     environment:
       DB_URL: http://opensearch:9202
       DB_FLAVOR: auto
