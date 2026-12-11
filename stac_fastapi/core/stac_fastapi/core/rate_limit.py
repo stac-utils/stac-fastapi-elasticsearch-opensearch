@@ -35,10 +35,18 @@ def setup_rate_limit(
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
     app.add_middleware(SlowAPIMiddleware)
 
+    async def _call_next(request: Request, call_next):
+        return await call_next(request)
+
+    limited_call = limiter.limit(RATE_LIMIT)(_call_next)
+
     @app.middleware("http")
-    @limiter.limit(RATE_LIMIT)
     async def rate_limit_middleware(request: Request, call_next):
-        response = await call_next(request)
-        return response
+        # The limit raises inside the middleware layer, where route exception
+        # handlers can't see it — translate it here or it surfaces as a 500.
+        try:
+            return await limited_call(request, call_next)
+        except RateLimitExceeded as exc:
+            return _rate_limit_exceeded_handler(request, exc)
 
     logger.info("Rate limit setup complete")

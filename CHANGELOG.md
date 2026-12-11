@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+
+- `?f=parquet|fgb|ndjson` on `GET /search`, `POST /search` and `GET /collections/{collection_id}/items` delegates result materialization to a configured [sfeos-exporter](https://github.com/StacLabs/sfeos-exporter) sidecar and answers `303` to the generated file (or `202` to a job status URL while it runs). Exports cover the full matching set — `limit`, `token` and `sortby` do not apply — capped by `EXPORT_MAX_ITEMS` (default 500000; set `EXPORT_APPLY_LIMIT=true` to crop by the request `limit` instead). New settings: `EXPORTER_URL` (enables the feature), `EXPORT_PUBLIC_BASE` (origin clients use for `/exports/*`; empty expects `/exports` proxied on the SFEOS origin), `EXPORT_MAX_ITEMS`, `EXPORT_WAIT_SECS`, `EXPORT_FORMATS`, `EXPORT_STRIP_ROOT_FIELDS`, `EXPORT_STRIP_LINK_RELS`. `compose.yml` runs an exporter per backend on ports 8001/8002 (`SFEOS_EXPORTER_VERSION`, default 0.3.2). `GET`/`POST /catalogs/{catalog_id}/search` export too — catalogs search delegates to the same path. Requires `httpx` via the new `exporter` extra (`stac-fastapi-elasticsearch[exporter]` / `stac-fastapi-opensearch[exporter]`); without it `?f=` answers `501`, as it does when `EXPORTER_URL` is unset. An unrecognized `f` is ignored when no exporter is configured (as before). `STAC_INDEX_ASSETS=true` requires exporter >= 0.3.2 — it rebuilds the stored `es_key` asset array into the STAC dict and applies `assets.*` exclusions client-side (older releases would emit the array shape and never match those exclusions).
+- `sfeos-tools inspect-export` (sfeos-tools v0.9.0+, `export` extra) inspects exported files — row count, CRS, geometry types, schema and a row sample for parquet/fgb/ndjson.
+
+### Fixed
+
+- Rate-limited requests now return `429 Too Many Requests` instead of `500` — `RateLimitExceeded` was raised inside the middleware layer, out of reach of the route exception handler.
+
 ## [v8.6.1] - 2026-12-05
 
 ### Fixed

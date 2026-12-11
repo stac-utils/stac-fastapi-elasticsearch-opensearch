@@ -17,4 +17,4 @@ COPY . /app
 
 RUN pip install --no-cache-dir -e ./stac_fastapi/core[catalogs]
 RUN pip install --no-cache-dir -e ./stac_fastapi/sfeos_helpers
-RUN pip install --no-cache-dir -e ./stac_fastapi/opensearch[dev,server]
+RUN pip install --no-cache-dir -e ./stac_fastapi/opensearch[dev,server,exporter]

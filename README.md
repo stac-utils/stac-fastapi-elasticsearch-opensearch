@@ -121,6 +121,7 @@ This project is built on the following technologies: STAC, stac-fastapi, FastAPI
   - [Configuration Reference](#configuration-reference)
   - [STAC Validation](#stac-validation)
   - [Free-Text Search (`q` parameter)](#free-text-search-q-parameter)
+  - [Exporting Items (GeoParquet, FlatGeobuf, NDJSON)](#exporting-items-geoparquet-flatgeobuf-ndjson)
   - [Queryables Endpoint](#queryables-endpoint)
     - [Root Queryables Configuration](#root-queryables-configuration)
     - [Excluding Fields from Queryables](#excluding-fields-from-queryables)
@@ -1135,6 +1136,19 @@ You can customize additional settings in your `.env` file:
 > [!NOTE]
 > The variables `ES_HOST`, `ES_PORT`, `ES_USE_SSL`, `ES_VERIFY_CERTS` and `ES_TIMEOUT` apply to both Elasticsearch and OpenSearch backends, so there is no need to rename the key names to `OS_` even if you're using OpenSearch.
 
+### 8. Export (sfeos-exporter sidecar)
+
+| Variable | Description | Default | Required |
+|----------|-------------|---------|----------|
+| `EXPORTER_URL` | Internal base URL of the sfeos-exporter sidecar (e.g. `http://exporter-os:8001`). When unset, export formats return `501`. | `None` | Required for `?f=` exports |
+| `EXPORT_PUBLIC_BASE` | Origin clients use to reach the exporter's `/exports/*` paths; written into `Location` headers. Leave empty when `/exports/*` is proxied on the SFEOS origin. | `""` | Optional |
+| `EXPORT_FORMATS` | Comma-separated list of enabled export formats. | `parquet,fgb,ndjson` | Optional |
+| `EXPORT_MAX_ITEMS` | Maximum items materialized per export. Must be ≤ the exporter's own cap; values outside 1–10,000,000 are clamped with a warning. | `500000` | Optional |
+| `EXPORT_APPLY_LIMIT` | When `true`, exports are additionally cropped by the request's `limit` (or `STAC_DEFAULT_ITEM_LIMIT`). When `false`, `limit` is ignored and the whole matching set up to `EXPORT_MAX_ITEMS` is exported. | `false` | Optional |
+| `EXPORT_WAIT_SECS` | Seconds the exporter holds the request synchronously before answering `202`. Values outside 0–300 are clamped with a warning. | `15` | Optional |
+| `EXPORT_STRIP_ROOT_FIELDS` | Comma-separated root-level item fields removed from exports (index internals not in STAC responses). | `bbox_shape,collection_generation` | Optional |
+| `EXPORT_STRIP_LINK_RELS` | Comma-separated link rels removed from exported items. | `self,root,parent,collection` | Optional |
+
 ## STAC Validation
 
 STAC FastAPI provides a flexible, 2-tier validation architecture for STAC items and collections on ingestion. This ensures data quality and compliance with the STAC specification while allowing you to balance strict schema enforcement with high-throughput ingestion performance.
@@ -1409,6 +1423,67 @@ If your metadata uses custom fields (e.g., `properties.example_name`), follow th
 
 * **Be Selective**: Only add fields to `FREE_TEXT_FIELDS` that users genuinely need to search.
 * **Avoid Wildcards**: Do not use `properties.*` in `FREE_TEXT_FIELDS` for catalogs with millions of items. Searching every property simultaneously significantly increases query latency and creates "noisy" results.
+
+## Exporting Items (GeoParquet, FlatGeobuf, NDJSON)
+
+SFEOS can export search results as downloadable files instead of inline JSON by delegating materialization to the [sfeos-exporter](https://github.com/StacLabs/sfeos-exporter) sidecar. Add `?f=parquet`, `?f=fgb` or `?f=ndjson` to any ItemCollection endpoint:
+
+- `GET /search?f=parquet`
+- `POST /search?f=fgb` (`f` is a query parameter, not part of the POST body)
+- `GET /collections/{collection_id}/items?f=ndjson`
+- `GET`/`POST /catalogs/{catalog_id}/search?f=parquet` — catalogs-scoped search delegates to the same code path
+
+`f=json`/`geojson` (or no `f`) returns the usual `ItemCollection`. With an exporter configured, unknown or disabled formats get `400` listing the supported values; without `EXPORTER_URL` an unrecognized `f` is ignored, matching releases without export support. Single-item GETs don't export: `GET /collections/{id}/items/{iid}?f=parquet` → `400`.
+
+### How it works
+
+SFEOS compiles the STAC search into the same engine query a normal search runs — including `HIDE_ITEM_PATH` access filtering — resolves the index set it would scan, and posts both to `POST {EXPORTER_URL}/internal/v1/exports` along with a canonical `query_hash`. The exporter pages the result set itself (point-in-time + `search_after`) and materializes the file; SFEOS answers:
+
+- `303 See Other` — `Location` of the finished file. Exports are content-addressed, so repeating the same request hits the exporter's cache.
+- `202 Accepted` — `Location` of the job status URL (which `303`s to the file once ready) plus `Retry-After`, while the export is still running.
+
+The exporter never redirects itself; `EXPORT_PUBLIC_BASE` controls the origin written into `Location`.
+
+### What an export covers
+
+- **The whole matching set.** `limit`, `token` and `sortby` do not apply — paging is meaningless for a file. The exporter scans everything the query matches in `_shard_doc` order.
+- `EXPORT_MAX_ITEMS` caps the result set (default `500000`); a search matching more gets `413` with the estimated count. Set `EXPORT_APPLY_LIMIT=true` to also crop by the request's `limit`.
+- STAC `fields` projections are not passed through — exported items keep their full stored shape minus `EXPORT_STRIP_ROOT_FIELDS`/`EXPORT_STRIP_LINK_RELS` normalization (defaults strip the `collection_generation`/`bbox_shape` index internals and `self`/`root`/`parent`/`collection` links).
+- **`EXCLUDED_FROM_ITEMS` is honored at the engine.** Its item-root-relative paths (`properties.x`, `assets.y`) are sent as `_source.excludes` on the export scan — the fields never leave Elasticsearch/OpenSearch. Other response-level shaping (serializers, extensions that rewrite items after fetch) does **not** apply.
+- **`STAC_INDEX_ASSETS=true` requires exporter >= 0.3.2.** That mode stores `assets` as an `es_key` array rather than the STAC dict — the exporter rebuilds the dict shape client-side and applies `assets.*` exclusions itself (older releases would emit the stored array and never match those exclusions).
+- **Exports are content-addressed snapshots.** Identical searches within the exporter's `EXPORT_TTL_SECS` reuse the same file even if items changed — an export reflects the data at first request, not at download.
+- Error mapping: empty result `404`, over-limit `413`, full export queue `503` + `Retry-After`, exporter failures `502`.
+
+Export support needs `httpx`, shipped as an optional extra — install `stac-fastapi-elasticsearch[exporter]` or `stac-fastapi-opensearch[exporter]` (the provided Dockerfiles include it). Without the extra, `?f=` requests return `501`; without `EXPORTER_URL` they return `501` regardless.
+
+### Running locally
+
+`compose.yml` runs one exporter per backend (`exporter-es` → `localhost:8001`, `exporter-os` → `localhost:8002`; image `ghcr.io/staclabs/sfeos-exporter`, pinned by `SFEOS_EXPORTER_VERSION`, default `0.3.2`):
+
+```bash
+docker compose up -d opensearch exporter-os app-opensearch
+
+curl -L "http://localhost:8082/search?f=parquet" -o items.parquet
+```
+
+Inspect the result with the `inspect-export` command from [sfeos-tools](https://github.com/StacLabs/sfeos-tools) (v0.9.0+):
+
+```bash
+pip install "sfeos-tools[export]"
+sfeos-tools inspect-export items.parquet
+```
+
+The app services get `EXPORTER_URL=http://exporter-{es,os}:8001` (compose network) and `EXPORT_PUBLIC_BASE=http://localhost:{8001,8002}` out of the box. The exporter's `DB_URL` must point at the same backend SFEOS queries — `DB_FLAVOR: auto` detects Elasticsearch vs OpenSearch.
+
+### Serving downloads
+
+`download_path`/`status_path` are host-relative paths on the exporter (`/exports/{hash}.{ext}`, `/exports/{hash}/status`):
+
+- **Direct** (the compose default): `EXPORT_PUBLIC_BASE` is the exporter's reachable URL, so `Location` is absolute.
+- **Proxied**: route `/exports/*` on the SFEOS origin (ingress/nginx) to the exporter and leave `EXPORT_PUBLIC_BASE` empty — host-relative `Location`s then work end-to-end. The proxy must pass `Range`/`Content-Range`/`Accept-Ranges`/`ETag`/`If-None-Match`/`If-Range`/`Cache-Control` unmodified and must not buffer responses — GeoParquet and FlatGeobuf readers issue real HTTP range fetches.
+
+> [!WARNING]
+> `/internal/v1/*` and `/healthz` on the exporter are unauthenticated — only ever expose `/exports/*` on a public origin. Exported files are **bearer-by-URL**: anyone holding an `/exports/{hash}.{ext}` link can download it, so protect `/exports/*` with the same auth as the API if access is restricted. The compiled engine query is the security boundary for what goes *into* an export: any access-control filtering must be baked into the query SFEOS compiles (e.g. `HIDE_ITEM_PATH`, applied automatically). Filtering that happens anywhere else — gateways, serializers, post-processing — does not apply to exports.
 
 ## Redis for Navigation Configuration
 

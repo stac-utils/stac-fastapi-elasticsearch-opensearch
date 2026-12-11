@@ -46,6 +46,7 @@ from .datetime import (
     return_date,
 )
 from .document import bulk_item_id_map, mk_actions, mk_item_id
+from .export import prepare_export_search_shared
 from .index import (
     GENERATION_FIELD,
     create_index_templates_shared,
@@ -129,6 +130,8 @@ __all__ = [
     "mk_item_id",
     "bulk_item_id_map",
     "mk_actions",
+    # Export operations
+    "prepare_export_search_shared",
     # Utility functions
     "validate_refresh",
     "get_bool_env",

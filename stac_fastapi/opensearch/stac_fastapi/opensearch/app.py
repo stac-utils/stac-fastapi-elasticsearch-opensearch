@@ -3,6 +3,7 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from importlib.util import find_spec
 
 from fastapi import FastAPI
 
@@ -16,6 +17,7 @@ from stac_fastapi.api.models import (
 from stac_fastapi.core.core import CoreClient
 from stac_fastapi.core.etag import ETagMiddleware, document_conditional_requests
 from stac_fastapi.core.exceptions import QueuedSuccess, queued_success_handler
+from stac_fastapi.core.export import export_formats, export_max_items, exporter_url
 from stac_fastapi.core.rate_limit import setup_rate_limit
 from stac_fastapi.core.route_dependencies import get_route_dependencies
 from stac_fastapi.core.session import Session
@@ -68,6 +70,14 @@ def _log_extension_flags(extensions_manager: Extensions) -> None:
         "ENABLE_STAC_VALIDATOR is set to %s",
         get_bool_env("ENABLE_STAC_VALIDATOR", default=False),
     )
+    logger.info("EXPORTER_URL is set to %s", exporter_url() or "<unset>")
+    logger.info("EXPORT_FORMATS is set to %s", ",".join(sorted(export_formats())))
+    logger.info("EXPORT_MAX_ITEMS is set to %s", export_max_items(None))
+    if exporter_url() and find_spec("httpx") is None:
+        logger.warning(
+            "EXPORTER_URL is set but httpx is not installed; "
+            "install stac-fastapi-core[exporter]"
+        )
 
 
 def instantiate_api(

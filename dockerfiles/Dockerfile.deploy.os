@@ -14,7 +14,7 @@ COPY . /app
 
 RUN pip install --no-cache-dir -e ./stac_fastapi/core
 RUN pip install --no-cache-dir -e ./stac_fastapi/sfeos_helpers
-RUN pip install --no-cache-dir ./stac_fastapi/opensearch[server]
+RUN pip install --no-cache-dir ./stac_fastapi/opensearch[server,exporter]
 
 EXPOSE 8080
 
