@@ -5,6 +5,7 @@ import logging
 import os
 from copy import deepcopy
 from typing import Any
+from urllib.parse import urljoin
 
 import attr
 from stac_pydantic.links import Relations
@@ -39,6 +40,36 @@ GENERATED_COLLECTION_RELS = {
 # `related` counts as a generated copy only when its href is one this read
 # generated or resolves inside this API.
 DUAL_USE_COLLECTION_RELS = {"related"}
+
+# Structural rels SFEOS generates for catalogs — self/root plus the
+# poly-hierarchy links built from `parent_ids` at read time. Per the catalogs
+# spec these are API-owned and SHOULD NOT be persisted, so stored copies
+# (e.g. harvested from a generated response and round-tripped back) are
+# dropped on read.
+CATALOG_STRUCTURAL_RELS = {
+    "self",
+    "root",
+    "parent",
+    "child",
+    "children",
+    "canonical",
+    "duplicate",
+}
+
+
+def kept_stored_catalog_link(link: dict, base_url: str) -> bool:
+    """Whether a stored catalog link is safe to emit alongside generated ones.
+
+    ``related`` is dual-use: kept only when it resolves outside this API —
+    an internal href can only be a harvested poly-hierarchy claim, which
+    would also bypass ``catalogs_hide_alternate_parents``.
+    """
+    if link.get("rel") in CATALOG_STRUCTURAL_RELS:
+        return False
+    if link.get("rel") != "related":
+        return True
+    base = base_url.rstrip("/") + "/"
+    return not urljoin(base, str(link.get("href", ""))).startswith(base)
 
 
 def _without_generated(
@@ -589,7 +620,11 @@ class CatalogSerializer(Serializer):
         catalog.setdefault("title", "")
         catalog.setdefault("description", "")
 
-        catalog_links = resolve_links(catalog.get("links", []), base_url)
+        catalog_links = [
+            link
+            for link in resolve_links(catalog.get("links", []), base_url)
+            if kept_stored_catalog_link(link, base_url)
+        ]
 
         # Get hide_alternate_parents flag from app state
         hide_alternate_parents = (
