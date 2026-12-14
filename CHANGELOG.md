@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+
+- Unit tests for `ItemSerializer` and `CollectionSerializer`: link generation and resolution, `STAC_INDEX_ASSETS` `es_key` conversion in both directions, poly-hierarchy link permutations, stored generated-link filtering, and collection defaults. [#425](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/issues/425)
+
 ## [v8.7.0] - 2026-12-11
 
 ### Added
