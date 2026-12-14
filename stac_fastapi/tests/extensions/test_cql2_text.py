@@ -172,6 +172,47 @@ async def test_aggregate_get_cql2_text_to_json(
     assert _same_json(apply.await_args.args[1], expected)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("filter_lang", ["cql2-text", None])
+@pytest.mark.parametrize("text,expected", TEXT_TO_JSON)
+async def test_item_collection_get_cql2_text_to_json(
+    app, app_client, ctx, monkeypatch, text, expected, filter_lang
+):
+    """GET /collections/{id}/items hands the translator the CQL2 JSON filter."""
+    database = app.state.app_config["client"].database
+    apply = AsyncMock(side_effect=lambda search, _filter: (search, None))
+    monkeypatch.setattr(database, "apply_cql2_filter", apply)
+    params = {"filter": text}
+    if filter_lang:
+        params["filter-lang"] = filter_lang
+
+    resp = await app_client.get(
+        f"/collections/{ctx.collection['id']}/items", params=params
+    )
+
+    assert resp.status_code == 200, resp.text
+    apply.assert_awaited_once()
+    assert _same_json(apply.await_args.args[1], expected)
+
+
+@pytest.mark.asyncio
+async def test_item_collection_cql2_text_selects_items(app_client, txn_client, ctx):
+    """GET /collections/{id}/items filters items with a CQL2 text predicate."""
+    await _add_items(txn_client, ctx, ["keep-1", "keep-2", "drop-1"])
+
+    resp = await app_client.get(
+        f"/collections/{ctx.collection['id']}/items",
+        params={
+            "filter": "id = 'keep-1' OR id = 'keep-2'",
+            "filter-lang": "cql2-text",
+        },
+    )
+
+    assert resp.status_code == 200, resp.text
+    ids = {feature["id"] for feature in resp.json()["features"]}
+    assert ids == {"keep-1", "keep-2"}
+
+
 async def _add_items(txn_client, ctx, item_ids, **properties):
     for item_id in item_ids:
         item = copy.deepcopy(ctx.item)
