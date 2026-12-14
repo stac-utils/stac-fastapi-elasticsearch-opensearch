@@ -3,6 +3,7 @@
 import logging
 import os
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any
 
 from stac_fastapi.api.models import (
@@ -19,6 +20,7 @@ from stac_fastapi.core.core import (
 from stac_fastapi.core.extensions import QueryExtension
 from stac_fastapi.core.extensions.aggregation import (
     EsAggregationExtensionGetRequest,
+    EsAggregationExtensionGetRequestBase,
     EsAggregationExtensionPostRequest,
 )
 from stac_fastapi.core.extensions.collections_search import (
@@ -227,15 +229,19 @@ class Extensions:
                 if k in enabled_extensions_keys
             ]
 
+    @cached_property
+    def _aggregation_client(self) -> EsAsyncBaseAggregationClient:
+        return EsAsyncBaseAggregationClient(
+            database=self.database_logic,
+            session=self.session,
+            settings=self.settings,
+        )
+
     @property
     def aggregation(self) -> list[ApiExtension]:
         """Return the aggregation extension."""
         aggregation_extension = AggregationExtension(
-            client=EsAsyncBaseAggregationClient(
-                database=self.database_logic,
-                session=self.session,
-                settings=self.settings,
-            )
+            client=self._aggregation_client,
         )
         aggregation_extension.POST = EsAggregationExtensionPostRequest
         aggregation_extension.GET = EsAggregationExtensionGetRequest
@@ -374,8 +380,10 @@ class Extensions:
 
         try:
             from stac_fastapi_catalogs_extension import (
+                CATALOGS_AGGREGATION_CONFORMANCE,
                 CATALOGS_CORE_CONFORMANCE,
                 CATALOGS_SEARCH_CONFORMANCE,
+                CatalogsAggregationExtension,
                 CatalogsExtension,
                 CatalogsSearchExtension,
                 CatalogsTransactionExtension,
@@ -494,6 +502,7 @@ class Extensions:
                 settings=self.settings,
             ),
             extension_conformance_classes=scoped_conformance_classes,
+            aggregation_client=self._aggregation_client,
         )
 
         # bbox and datetime come with the base Collection Search class, so they
@@ -553,6 +562,16 @@ class Extensions:
                 conformance_classes=list(CATALOGS_SEARCH_CONFORMANCE),
                 settings=self.settings.model_dump(),
                 response_class=GeoJSONResponse,
+            )
+        )
+        extensions.append(
+            CatalogsAggregationExtension(
+                client=catalogs_client,
+                aggregate_get_request_model=EsAggregationExtensionGetRequestBase,
+                aggregate_post_request_model=EsAggregationExtensionPostRequest,
+                settings=self.settings.model_dump(),
+                response_class=GeoJSONResponse,
+                conformance_classes=CATALOGS_AGGREGATION_CONFORMANCE,
             )
         )
         return extensions

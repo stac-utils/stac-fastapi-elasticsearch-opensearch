@@ -37,6 +37,10 @@ Available aggregations are:
 - geometry_geohash_grid_frequency ([geohash grid](https://opensearch.org/docs/latest/aggregations/bucket/geohash-grid/) on Item.geometry)
 - geometry_geotile_grid_frequency ([geotile grid](https://opensearch.org/docs/latest/aggregations/bucket/geotile-grid/) on Item.geometry)
 
+### Catalog aggregations
+
+When `ENABLE_CATALOGS_ROUTE` is on, the catalog routes aggregate over the collections of one catalog: `GET /catalogs/{catalog_id}/aggregations`, `GET /catalogs/{catalog_id}/aggregate` and `POST /catalogs/{catalog_id}/aggregate`. They take the same aggregation names and request parameters as the root `/aggregate`.
+
 ### Adding aggregations through configuration
 
 The aggregations the server can run are defined in `AGGREGATION_MAPPING`. Additional ones can be declared without changing the code with two environment variables:

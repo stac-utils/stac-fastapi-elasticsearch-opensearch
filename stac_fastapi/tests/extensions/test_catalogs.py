@@ -3400,6 +3400,35 @@ async def test_get_catalog_includes_children_endpoint_link(
 
 
 @pytest.mark.asyncio
+async def test_get_catalog_generates_aggregation_links_once(
+    catalogs_app_client, load_test_data
+):
+    """Aggregation links are generated per catalog, and a stored copy is not duplicated."""
+    test_catalog = load_test_data("test_catalog.json")
+    catalog_id = f"test-catalog-{uuid.uuid4()}"
+    test_catalog["id"] = catalog_id
+    test_catalog["links"] = [
+        {
+            "rel": "aggregate",
+            "type": "application/json",
+            "href": "http://stale/aggregate",
+        }
+    ]
+
+    catalog_resp = await catalogs_app_client.post("/catalogs", json=test_catalog)
+    assert catalog_resp.status_code == 201
+
+    resp = await catalogs_app_client.get(f"/catalogs/{catalog_id}")
+    assert resp.status_code == 200
+    links = resp.json().get("links", [])
+
+    for rel in ("aggregate", "aggregations"):
+        matches = [link for link in links if link.get("rel") == rel]
+        assert len(matches) == 1, f"Expected exactly one '{rel}' link"
+        assert matches[0]["href"].endswith(f"/catalogs/{catalog_id}/{rel}")
+
+
+@pytest.mark.asyncio
 async def test_get_catalog_root_parent_link_for_top_level_catalog(
     catalogs_app_client, load_test_data
 ):
@@ -5000,7 +5029,6 @@ async def test_catalog_conformance_declares_scoped_filter_and_sort(
         FieldsConformanceClasses.COLLECTIONS,
         FreeTextConformanceClasses.COLLECTIONS,
     } <= conforms_to
-    assert not any("aggregation" in uri for uri in conforms_to)
 
 
 # ============================================================================

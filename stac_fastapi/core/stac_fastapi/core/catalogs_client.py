@@ -10,6 +10,7 @@ import orjson
 from fastapi import HTTPException, Request
 from stac_fastapi_catalogs_extension.client import (
     AsyncBaseCatalogsClient,
+    AsyncCatalogsAggregationClient,
     AsyncCatalogsSearchClient,
 )
 from stac_fastapi_catalogs_extension.types import Catalogs, Children, ObjectUri
@@ -37,6 +38,8 @@ from stac_fastapi.core.serializers import (
     ItemSerializer,
 )
 from stac_fastapi.core.utilities import filter_fields
+from stac_fastapi.extensions.aggregation.types import AggregationCollection
+from stac_fastapi.sfeos_helpers.aggregation.client import EsAsyncBaseAggregationClient
 from stac_fastapi.sfeos_helpers.mappings import COLLECTIONS_INDEX
 from stac_fastapi.types.errors import ConflictError, NotFoundError
 from stac_fastapi.types.search import BaseSearchPostRequest
@@ -82,7 +85,9 @@ def _parse_cql2_filter(
 
 
 @attr.s
-class CatalogsClient(AsyncBaseCatalogsClient, AsyncCatalogsSearchClient):
+class CatalogsClient(
+    AsyncBaseCatalogsClient, AsyncCatalogsSearchClient, AsyncCatalogsAggregationClient
+):
     """Catalogs client implementation for the multi-tenant catalogs extension.
 
     This client implements the AsyncBaseCatalogsClient and AsyncCatalogsSearchClient
@@ -95,6 +100,7 @@ class CatalogsClient(AsyncBaseCatalogsClient, AsyncCatalogsSearchClient):
     item_serializer: ItemSerializer = attr.ib(default=ItemSerializer)
     core_client: Any = attr.ib(default=None)
     transactions_client: Any = attr.ib(default=None)
+    aggregation_client: EsAsyncBaseAggregationClient = attr.ib(default=None)
     extension_conformance_classes: list[str] = attr.ib(factory=list)
 
     @property
@@ -1622,7 +1628,7 @@ class CatalogsClient(AsyncBaseCatalogsClient, AsyncCatalogsSearchClient):
         extension is only registered when transactions are enabled.
 
         Filter and sort classes come from the extensions the scoped routes
-        use. Aggregation is not declared: no scoped aggregate endpoint exists.
+        use.
         """
         await self.database.find_catalog(catalog_id)
         return {
@@ -1739,6 +1745,155 @@ class CatalogsClient(AsyncBaseCatalogsClient, AsyncCatalogsSearchClient):
                 ) from e
 
         return list(descendant_collections)
+
+    def _scoped_aggregation_links(
+        self, catalog_id: str, request: Request | None, endpoint: str
+    ) -> list[dict[str, Any]]:
+        """Build the root and self links of a catalog-scoped aggregation response."""
+        base_url = self._get_base_url(request)
+        return [
+            {"rel": "root", "type": "application/json", "href": f"{base_url}/"},
+            {
+                "rel": "self",
+                "type": "application/json",
+                "href": f"{base_url}/catalogs/{catalog_id}/{endpoint}",
+            },
+        ]
+
+    def _empty_scoped_aggregation(
+        self, catalog_id: str, request: Request | None, endpoint: str
+    ) -> AggregationCollection:
+        """Return an empty aggregation collection without querying the index."""
+        return AggregationCollection(
+            type="AggregationCollection",
+            aggregations=[],
+            links=self._scoped_aggregation_links(catalog_id, request, endpoint),
+        )
+
+    async def _resolve_aggregation_scope(
+        self,
+        catalog_id: str,
+        collections: list[str] | None,
+        request: Request | None,
+    ) -> list[str]:
+        """Intersect requested collections with the catalog scope.
+
+        Args:
+            catalog_id: The catalog ID defining the scope.
+            collections: Requested collection IDs, or None for the full scope.
+            request: FastAPI request object.
+
+        Returns:
+            List of collection IDs within the catalog scope.
+
+        Raises:
+            HTTPException: If requested collections are outside catalog scope.
+        """
+        allowed_collections = await self.get_all_descendant_collections(
+            catalog_id, request
+        )
+        if not collections:
+            return allowed_collections
+        allowed = set(allowed_collections)
+        intersected = list(dict.fromkeys(c for c in collections if c in allowed))
+        if not intersected:
+            raise HTTPException(
+                status_code=403,
+                detail="Requested collections are outside the scope of this catalog.",
+            )
+        return intersected
+
+    async def catalog_aggregations_get(
+        self,
+        catalog_id: str,
+        request: Request | None = None,
+        **kwargs,
+    ) -> dict[str, Any]:
+        """Get the aggregation schema for a catalog.
+
+        Args:
+            catalog_id: The catalog ID to get the aggregation schema for.
+            request: FastAPI request object.
+            **kwargs: Additional keyword arguments.
+
+        Returns:
+            Aggregation schema with catalog-scoped links.
+        """
+        await self.database.find_catalog(catalog_id)
+        result = await self.aggregation_client.get_aggregations(request=request)
+        result["links"] = self._scoped_aggregation_links(
+            catalog_id, request, "aggregations"
+        )
+        return result
+
+    async def catalog_aggregate_get(
+        self,
+        catalog_id: str,
+        collections: list[str] | None = None,
+        request: Request | None = None,
+        **kwargs,
+    ) -> AggregationCollection:
+        """Aggregate items across a catalog scope using GET parameters.
+
+        Args:
+            catalog_id: The catalog ID to aggregate within.
+            collections: List of collection IDs to aggregate within.
+            request: FastAPI request object.
+            **kwargs: Aggregation parameters from GET query string.
+
+        Returns:
+            AggregationCollection with catalog-scoped links.
+
+        Raises:
+            HTTPException: If requested collections are outside catalog scope.
+        """
+        collections_scope = await self._resolve_aggregation_scope(
+            catalog_id, collections, request
+        )
+        if not collections_scope:
+            return self._empty_scoped_aggregation(catalog_id, request, "aggregate")
+        result = await self.aggregation_client.aggregate(
+            collections=collections_scope, request=request, **kwargs
+        )
+        result["links"] = self._scoped_aggregation_links(
+            catalog_id, request, "aggregate"
+        )
+        return result
+
+    async def catalog_aggregate_post(
+        self,
+        catalog_id: str,
+        aggregate_request: Any,
+        request: Request | None = None,
+        **kwargs,
+    ) -> AggregationCollection:
+        """Aggregate items across a catalog scope using a POST body.
+
+        Args:
+            catalog_id: The catalog ID to aggregate within.
+            aggregate_request: The aggregation request parameters.
+            request: FastAPI request object.
+            **kwargs: Additional keyword arguments.
+
+        Returns:
+            AggregationCollection with catalog-scoped links.
+
+        Raises:
+            HTTPException: If requested collections are outside catalog scope.
+        """
+        collections_scope = await self._resolve_aggregation_scope(
+            catalog_id, aggregate_request.collections, request
+        )
+        if not collections_scope:
+            return self._empty_scoped_aggregation(catalog_id, request, "aggregate")
+        aggregate_request.collections = collections_scope
+        result = await self.aggregation_client.aggregate(
+            aggregate_request=aggregate_request, request=request, **kwargs
+        )
+        result["links"] = self._scoped_aggregation_links(
+            catalog_id, request, "aggregate"
+        )
+        return result
 
     async def catalog_search_post(
         self,

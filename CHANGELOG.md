@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+
+- `GET /catalogs/{catalog_id}/aggregations`, `GET /catalogs/{catalog_id}/aggregate` and `POST /catalogs/{catalog_id}/aggregate` aggregate items across the collections of a catalog. 
+
 ## [v8.7.0] - 2026-12-11
 
 ### Added

@@ -40,6 +40,10 @@ GENERATED_COLLECTION_RELS = {
 # generated or resolves inside this API.
 DUAL_USE_COLLECTION_RELS = {"related"}
 
+# Catalog aggregation links are generated for the catalog's scoped routes, so
+# stored copies are dropped on read and regenerated when the extension is enabled.
+GENERATED_CATALOG_RELS = {"aggregate", "aggregations"}
+
 
 def _without_generated(
     stored: list[dict], generated: list[dict], base_url: str
@@ -589,7 +593,11 @@ class CatalogSerializer(Serializer):
         catalog.setdefault("title", "")
         catalog.setdefault("description", "")
 
-        catalog_links = resolve_links(catalog.get("links", []), base_url)
+        catalog_links = [
+            link
+            for link in resolve_links(catalog.get("links", []), base_url)
+            if link["rel"] not in GENERATED_CATALOG_RELS
+        ]
 
         # Get hide_alternate_parents flag from app state
         hide_alternate_parents = (
@@ -609,6 +617,17 @@ class CatalogSerializer(Serializer):
             hide_alternate_parents,
         )
         catalog_links.extend(dynamic_links)
+
+        # Served by CatalogsAggregationExtension, which registers the scoped routes.
+        if "CatalogsAggregationExtension" in extensions:
+            catalog_links.extend(
+                {
+                    "rel": rel,
+                    "type": "application/json",
+                    "href": f"{base_url}catalogs/{catalog.get('id')}/{rel}",
+                }
+                for rel in sorted(GENERATED_CATALOG_RELS)
+            )
 
         catalog["links"] = catalog_links
         return stac_types.Catalog(**catalog)

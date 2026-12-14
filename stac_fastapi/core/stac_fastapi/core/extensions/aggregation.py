@@ -19,14 +19,10 @@ FilterLang = Literal["cql-json", "cql2-json", "cql2-text"]
 
 
 @attr.s
-class EsAggregationExtensionGetRequest(
+class EsAggregationExtensionGetRequestBase(
     AggregationExtensionGetRequest, FilterExtensionGetRequest
 ):
     """Implementation specific query parameters for aggregation precision."""
-
-    collection_id: Annotated[str, Path(description="Collection ID")] | None = attr.ib(
-        default=None
-    )
 
     centroid_geohash_grid_frequency_precision: int | None = attr.ib(default=None)
     centroid_geohex_grid_frequency_precision: int | None = attr.ib(default=None)
@@ -34,6 +30,15 @@ class EsAggregationExtensionGetRequest(
     geometry_geohash_grid_frequency_precision: int | None = attr.ib(default=None)
     geometry_geotile_grid_frequency_precision: int | None = attr.ib(default=None)
     datetime_frequency_interval: str | None = attr.ib(default=None)
+
+
+@attr.s
+class EsAggregationExtensionGetRequest(EsAggregationExtensionGetRequestBase):
+    """Implementation specific query parameters with collection scope."""
+
+    collection_id: Annotated[str, Path(description="Collection ID")] | None = attr.ib(
+        default=None
+    )
 
 
 class EsAggregationExtensionPostRequest(

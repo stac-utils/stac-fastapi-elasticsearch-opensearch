@@ -18,7 +18,9 @@ async def _create_catalog(client, load_test_data, parent_id=None, title=None):
     if title is not None:
         catalog["title"] = title
     url = f"/catalogs/{parent_id}/catalogs" if parent_id else "/catalogs"
-    response = await client.post(url, json=catalog)
+    response = await client.post(
+        url, json=catalog, headers={"Accept-Encoding": "identity"}
+    )
     assert response.status_code == 201, response.text
     return catalog, response
 
@@ -109,7 +111,7 @@ async def test_update_with_current_etag_returns_the_new_etag(
     response = await catalogs_app_client.put(
         f"/catalogs/{catalog['id']}",
         json=_replacement(catalog, "updated"),
-        headers={"If-Match": etag},
+        headers={"If-Match": etag, "Accept-Encoding": "identity"},
     )
 
     assert response.status_code == 200, response.text
