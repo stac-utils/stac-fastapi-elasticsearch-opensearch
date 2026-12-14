@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ### Added
 
 - Tests covering `filter-lang=cql2-text` on `GET /collections/{collection_id}/items`, including translation to CQL2 JSON and end-to-end filtering. [#448](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/issues/448)
+- Unit tests for `ItemSerializer` and `CollectionSerializer`: link generation and resolution, `STAC_INDEX_ASSETS` `es_key` conversion in both directions, poly-hierarchy link permutations, stored generated-link filtering, and collection defaults. [#425](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/issues/425)
 
 ### Fixed
 
