@@ -35,6 +35,7 @@ from stac_fastapi.core.serializers import (
     CatalogSerializer,
     CollectionSerializer,
     ItemSerializer,
+    kept_stored_catalog_link,
 )
 from stac_fastapi.core.utilities import filter_fields
 from stac_fastapi.sfeos_helpers.mappings import COLLECTIONS_INDEX
@@ -401,12 +402,12 @@ class CatalogsClient(AsyncBaseCatalogsClient, AsyncCatalogsSearchClient):
         # Get base_url (ensure no trailing slash)
         base_url = self._get_base_url(request).rstrip("/")
 
-        # 3. CRITICAL FIX: Clear all dynamic structural links to avoid duplication
+        # 3. Clear structural links — stored copies and generated ones are
+        # both rebuilt below; external `related` links are kept.
         catalog_data["links"] = [
             link
             for link in catalog_data.get("links", [])
-            if link.get("rel")
-            not in ["self", "parent", "root", "child", "related", "children"]
+            if kept_stored_catalog_link(link, base_url)
         ]
         catalog_links = catalog_data["links"]
 
