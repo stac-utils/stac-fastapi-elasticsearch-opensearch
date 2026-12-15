@@ -22,6 +22,7 @@ from stac_fastapi.core.extensions.filter import (
 from stac_fastapi.core.session import Session
 from stac_fastapi.extensions.aggregation.client import AsyncBaseAggregationClient
 from stac_fastapi.extensions.aggregation.types import Aggregation, AggregationCollection
+from stac_fastapi.sfeos_helpers.mappings import get_custom_aggregation_descriptors
 from stac_fastapi.types.errors import NotFoundError
 from stac_fastapi.types.rfc3339 import DateTimeType
 
@@ -121,6 +122,13 @@ class EsAsyncBaseAggregationClient(AsyncBaseAggregationClient):
                 "frequency_distribution_data_type": "string",
             },
         ]
+    )
+
+    ALL_AGGREGATIONS = list(
+        {
+            agg["name"]: agg
+            for agg in (ALL_AGGREGATIONS + get_custom_aggregation_descriptors())
+        }.values()
     )
 
     # Supported datetime intervals

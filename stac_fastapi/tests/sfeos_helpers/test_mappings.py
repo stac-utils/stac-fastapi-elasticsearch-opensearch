@@ -13,6 +13,7 @@ import pytest
 from stac_fastapi.sfeos_helpers.mappings import (
     apply_custom_aggregations,
     apply_custom_mappings,
+    get_custom_aggregation_descriptors,
     get_mappings,
     load_custom_aggregations,
     merge_dynamic_templates,
@@ -531,6 +532,90 @@ class TestApplyCustomAggregations:
         )
         assert aggregations["per_day_frequency"] == entry
 
+    def test_enriched_aggregation_is_accepted(self):
+        """Test that an enriched aggregation is added to the mapping."""
+        aggregations = {}
+
+        body = {
+            "date_histogram": {
+                "field": "properties.datetime",
+                "calendar_interval": "month",
+            }
+        }
+
+        custom_json = json.dumps(
+            {
+                "datetime_fallback_frequency": {
+                    "aggregation": body,
+                    "data_type": "frequency_distribution",
+                    "frequency_distribution_data_type": "datetime",
+                }
+            }
+        )
+
+        apply_custom_aggregations(aggregations, custom_json)
+
+        assert aggregations["datetime_fallback_frequency"] == body
+
+    def test_enriched_aggregation_with_invalid_descriptor_is_rejected(self, caplog):
+        """Test that an invalid descriptor rejects the entire aggregation."""
+        aggregations = {}
+
+        custom_json = json.dumps(
+            {
+                "datetime_fallback_frequency": {
+                    "aggregation": {
+                        "date_histogram": {
+                            "field": "properties.datetime",
+                            "calendar_interval": "month",
+                        }
+                    },
+                    "data_type": "invalid_type",
+                    "frequency_distribution_data_type": "datetime",
+                }
+            }
+        )
+
+        apply_custom_aggregations(aggregations, custom_json)
+
+        assert "datetime_fallback_frequency" not in aggregations
+        assert "Ignoring custom aggregation" in caplog.text
+
+    @pytest.mark.parametrize(
+        "name,data_type",
+        [
+            ("custom_frequency", "integer"),
+            ("custom_count", "frequency_distribution"),
+        ],
+    )
+    def test_enriched_aggregation_with_inconsistent_descriptor_is_rejected(
+        self, caplog, name, data_type
+    ):
+        """Reject descriptors inconsistent with the aggregation name."""
+        aggregations = {}
+
+        body = (
+            {"terms": {"field": "collection"}}
+            if name.endswith("_frequency")
+            else {"value_count": {"field": "id"}}
+        )
+
+        config = {
+            "aggregation": body,
+            "data_type": data_type,
+        }
+
+        if data_type == "frequency_distribution":
+            config["frequency_distribution_data_type"] = "string"
+
+        apply_custom_aggregations(
+            aggregations,
+            json.dumps({name: config}),
+        )
+
+        assert name not in aggregations
+        assert f"Ignoring custom aggregation '{name}'" in caplog.text
+
 
 class TestLoadCustomAggregations:
     """Tests for the load_custom_aggregations function."""
@@ -575,3 +660,67 @@ class TestLoadCustomAggregations:
         aggregations = {}
         load_custom_aggregations(aggregations)
         assert set(aggregations) == {"from_env"}
+
+
+class TestGetCustomAggregationDescriptors:
+    """Tests for custom STAC aggregation descriptors."""
+
+    def test_valid_descriptor(self, monkeypatch):
+        """A valid enriched aggregation exposes its STAC descriptor."""
+        config = {
+            "datetime_fallback_frequency": {
+                "aggregation": {
+                    "date_histogram": {
+                        "field": "properties.datetime",
+                        "calendar_interval": "month",
+                    }
+                },
+                "data_type": "frequency_distribution",
+                "frequency_distribution_data_type": "datetime",
+            }
+        }
+
+        monkeypatch.setenv(
+            "STAC_FASTAPI_ES_CUSTOM_AGGREGATIONS",
+            json.dumps(config),
+        )
+
+        descriptors = get_custom_aggregation_descriptors()
+
+        assert descriptors == [
+            {
+                "name": "datetime_fallback_frequency",
+                "data_type": "frequency_distribution",
+                "frequency_distribution_data_type": "datetime",
+            }
+        ]
+
+    def test_legacy_format_has_no_descriptor(self, monkeypatch):
+        """Legacy aggregations remain valid without a STAC descriptor."""
+        monkeypatch.setenv(
+            "STAC_FASTAPI_ES_CUSTOM_AGGREGATIONS",
+            json.dumps({"asset_file_size_sum": SUM_AGGREGATION}),
+        )
+
+        assert get_custom_aggregation_descriptors() == []
+
+    def test_invalid_descriptor_is_skipped(self, monkeypatch):
+        """An invalid descriptor is not advertised."""
+        config = {
+            "datetime_fallback_frequency": {
+                "aggregation": {
+                    "date_histogram": {
+                        "field": "properties.datetime",
+                        "calendar_interval": "month",
+                    }
+                },
+                "data_type": "invalid_type",
+            }
+        }
+
+        monkeypatch.setenv(
+            "STAC_FASTAPI_ES_CUSTOM_AGGREGATIONS",
+            json.dumps(config),
+        )
+
+        assert get_custom_aggregation_descriptors() == []

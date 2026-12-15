@@ -852,6 +852,112 @@ def test_root_advertises_every_mapped_aggregation():
     assert names == set(AGGREGATION_MAPPING)
 
 
+def test_custom_descriptors_populate_all_aggregations(monkeypatch):
+    """Test that configured descriptors populate the root registry."""
+    import importlib
+
+    from stac_fastapi.sfeos_helpers.aggregation import client
+
+    config = {
+        "custom_collection_frequency": {
+            "aggregation": {
+                "terms": {
+                    "field": "collection",
+                    "size": 100,
+                }
+            },
+            "data_type": "frequency_distribution",
+            "frequency_distribution_data_type": "string",
+        }
+    }
+
+    monkeypatch.setenv(
+        "STAC_FASTAPI_ES_CUSTOM_AGGREGATIONS",
+        json.dumps(config),
+    )
+
+    try:
+        importlib.reload(client)
+
+        descriptors = {
+            agg["name"]: agg
+            for agg in client.EsAsyncBaseAggregationClient.ALL_AGGREGATIONS
+        }
+
+        assert descriptors["custom_collection_frequency"] == {
+            "name": "custom_collection_frequency",
+            "data_type": "frequency_distribution",
+            "frequency_distribution_data_type": "string",
+        }
+    finally:
+        monkeypatch.delenv(
+            "STAC_FASTAPI_ES_CUSTOM_AGGREGATIONS",
+            raising=False,
+        )
+        importlib.reload(client)
+
+
+@pytest.mark.asyncio
+async def test_enriched_custom_aggregation_available_at_root(
+    app, app_client, ctx, monkeypatch
+):
+    """An enriched custom aggregation is advertised and executable at root."""
+    from stac_fastapi.sfeos_helpers.aggregation.client import (
+        EsAsyncBaseAggregationClient,
+    )
+
+    name = "custom_collection_frequency"
+
+    descriptor = {
+        "name": name,
+        "data_type": "frequency_distribution",
+        "frequency_distribution_data_type": "string",
+    }
+
+    definition = {
+        name: {
+            "aggregation": {
+                "terms": {
+                    "field": "collection",
+                    "size": 100,
+                }
+            },
+            "data_type": "frequency_distribution",
+            "frequency_distribution_data_type": "string",
+        }
+    }
+
+    # Configure the OpenSearch aggregation.
+    _configured(
+        app,
+        monkeypatch,
+        {name: definition[name]["aggregation"]},
+    )
+
+    # Simulate the descriptor loaded into the catalog registry.
+    monkeypatch.setattr(
+        EsAsyncBaseAggregationClient,
+        "ALL_AGGREGATIONS",
+        EsAsyncBaseAggregationClient.ALL_AGGREGATIONS + [descriptor],
+    )
+
+    # The aggregation must be advertised at root.
+    resp = await app_client.get("/aggregations")
+
+    assert resp.status_code == 200
+    assert descriptor in resp.json()["aggregations"]
+
+    # The aggregation must be executable without a collection declaration.
+    resp = await app_client.post(
+        "/aggregate",
+        json={"aggregations": [name]},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["aggregations"][0]["name"] == name
+    assert resp.json()["aggregations"][0]["buckets"][0]["frequency"] == 1
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "aggregation,status",
