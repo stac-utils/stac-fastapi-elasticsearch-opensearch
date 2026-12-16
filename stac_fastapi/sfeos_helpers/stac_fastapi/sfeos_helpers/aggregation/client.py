@@ -146,7 +146,7 @@ class EsAsyncBaseAggregationClient(AsyncBaseAggregationClient):
     async def get_aggregations(
         self, collection_id: str | None = None, **kwargs
     ) -> dict[str, Any]:
-        """Get the available aggregations for a catalog or collection defined in the STAC JSON.
+        """Get the available aggregations for the root catalog or a collection defined in the STAC JSON.
 
         If no aggregations are defined, default aggregations are used.
 
@@ -294,6 +294,77 @@ class EsAsyncBaseAggregationClient(AsyncBaseAggregationClient):
                 detail=f"Unknown filter-lang: {filter_lang}. Only cql2-json or cql2-text are supported.",
             )
 
+    def ensure_aggregations_requested(self, requested: list[str] | None) -> None:
+        """Ensure that at least one aggregation is requested.
+
+        Args:
+            requested: The aggregation names requested by the client
+
+        Raises:
+            HTTPException: If no aggregation is requested
+        """
+        if requested is None or requested == []:
+            raise HTTPException(
+                status_code=400,
+                detail="No 'aggregations' found. Use '/aggregations' to return available aggregations",
+            )
+
+    def ensure_aggregations_supported(
+        self,
+        requested: list[str],
+        supported_aggregations: list[dict[str, Any]],
+        collection_id: str | None = None,
+    ) -> None:
+        """Ensure that every requested aggregation is supported.
+
+        Args:
+            requested: The aggregation names requested by the client
+            supported_aggregations: The aggregation definitions supported for this request
+            collection_id: Optional collection ID the request is scoped to
+
+        Raises:
+            HTTPException: If a requested aggregation is not supported
+        """
+        supported_names = {x["name"] for x in supported_aggregations}
+        for agg_name in requested:
+            if agg_name not in supported_names:
+                where = (
+                    f"by collection {collection_id}"
+                    if collection_id
+                    else "at catalog level"
+                )
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Aggregation {agg_name} not supported {where}",
+                )
+
+    def format_aggregations(
+        self,
+        result_aggs: dict[str, Any],
+        requested: list[str],
+        aggregations: list[dict[str, Any]],
+    ) -> list[Aggregation]:
+        """Format the database results for the requested aggregations.
+
+        Args:
+            result_aggs: The aggregations section of the database response
+            requested: The aggregation names requested by the client
+            aggregations: The aggregation definitions to format, possibly with duplicates
+
+        Returns:
+            list[Aggregation]: The formatted aggregations
+        """
+        aggs: list[Aggregation] = []
+        for agg in {frozenset(item.items()): item for item in aggregations}.values():
+            if agg["name"] in requested:
+                if agg["name"].endswith("_frequency"):
+                    aggs.append(
+                        frequency_agg(result_aggs, agg["name"], agg["data_type"])
+                    )
+                else:
+                    aggs.append(metric_agg(result_aggs, agg["name"], agg["data_type"]))
+        return aggs
+
     async def aggregate(
         self,
         aggregate_request: EsAggregationExtensionPostRequest | None = None,
@@ -378,14 +449,7 @@ class EsAsyncBaseAggregationClient(AsyncBaseAggregationClient):
             else:
                 aggregate_request.collections = [collection_id]
 
-        if (
-            aggregate_request.aggregations is None
-            or aggregate_request.aggregations == []
-        ):
-            raise HTTPException(
-                status_code=400,
-                detail="No 'aggregations' found. Use '/aggregations' to return available aggregations",
-            )
+        self.ensure_aggregations_requested(aggregate_request.aggregations)
 
         if aggregate_request.ids:
             search = self.database.apply_ids_filter(
@@ -442,18 +506,9 @@ class EsAsyncBaseAggregationClient(AsyncBaseAggregationClient):
                         for x in aggregation_info["aggregations"]
                         if x["name"] not in known
                     ]
-        supported_names = {x["name"] for x in supported_aggregations}
-        for agg_name in aggregate_request.aggregations:
-            if agg_name not in supported_names:
-                where = (
-                    f"by collection {collection_id}"
-                    if collection_id
-                    else "at catalog level"
-                )
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Aggregation {agg_name} not supported {where}",
-                )
+        self.ensure_aggregations_supported(
+            aggregate_request.aggregations, supported_aggregations, collection_id
+        )
 
         def precision_if_sent(value, minimum, maximum):
             """Validate precision when the client sent one, None otherwise."""
@@ -527,20 +582,11 @@ class EsAsyncBaseAggregationClient(AsyncBaseAggregationClient):
                 raise error
         aggs: list[Aggregation] = []
         if db_response:
-            result_aggs = db_response.get("aggregations", {})
-            for agg in {
-                frozenset(item.items()): item
-                for item in supported_aggregations + self.GEO_POINT_AGGREGATIONS
-            }.values():
-                if agg["name"] in aggregate_request.aggregations:
-                    if agg["name"].endswith("_frequency"):
-                        aggs.append(
-                            frequency_agg(result_aggs, agg["name"], agg["data_type"])
-                        )
-                    else:
-                        aggs.append(
-                            metric_agg(result_aggs, agg["name"], agg["data_type"])
-                        )
+            aggs = self.format_aggregations(
+                db_response.get("aggregations", {}),
+                aggregate_request.aggregations,
+                supported_aggregations + self.GEO_POINT_AGGREGATIONS,
+            )
         links = [
             {"rel": "root", "type": "application/json", "href": base_url},
         ]

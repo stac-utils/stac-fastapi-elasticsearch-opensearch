@@ -38,7 +38,7 @@ from stac_fastapi.core.serializers import (
     ItemSerializer,
 )
 from stac_fastapi.core.utilities import filter_fields
-from stac_fastapi.extensions.aggregation.types import AggregationCollection
+from stac_fastapi.extensions.aggregation.types import Aggregation, AggregationCollection
 from stac_fastapi.sfeos_helpers.aggregation.client import EsAsyncBaseAggregationClient
 from stac_fastapi.sfeos_helpers.mappings import COLLECTIONS_INDEX
 from stac_fastapi.types.errors import ConflictError, NotFoundError
@@ -1761,12 +1761,27 @@ class CatalogsClient(
         ]
 
     def _empty_scoped_aggregation(
-        self, catalog_id: str, request: Request | None, endpoint: str
+        self,
+        requested_aggregations: list[str],
+        catalog_id: str,
+        request: Request | None,
+        endpoint: str,
     ) -> AggregationCollection:
-        """Return an empty aggregation collection without querying the index."""
+        """Return an empty aggregation collection without querying the index after ensuring requested aggregations are valid."""
+        self.aggregation_client.ensure_aggregations_requested(requested_aggregations)
+        self.aggregation_client.ensure_aggregations_supported(
+            requested=requested_aggregations,
+            supported_aggregations=self.aggregation_client.ALL_AGGREGATIONS,
+        )
+        aggregations: list[Aggregation] = self.aggregation_client.format_aggregations(
+            result_aggs={},
+            requested=requested_aggregations,
+            aggregations=self.aggregation_client.ALL_AGGREGATIONS,
+        )
+
         return AggregationCollection(
             type="AggregationCollection",
-            aggregations=[],
+            aggregations=aggregations,
             links=self._scoped_aggregation_links(catalog_id, request, endpoint),
         )
 
@@ -1851,7 +1866,11 @@ class CatalogsClient(
             catalog_id, collections, request
         )
         if not collections_scope:
-            return self._empty_scoped_aggregation(catalog_id, request, "aggregate")
+            requested_aggregations = kwargs.get("aggregations")
+            return self._empty_scoped_aggregation(
+                requested_aggregations, catalog_id, request, "aggregate"
+            )
+
         result = await self.aggregation_client.aggregate(
             collections=collections_scope, request=request, **kwargs
         )
@@ -1885,7 +1904,10 @@ class CatalogsClient(
             catalog_id, aggregate_request.collections, request
         )
         if not collections_scope:
-            return self._empty_scoped_aggregation(catalog_id, request, "aggregate")
+            return self._empty_scoped_aggregation(
+                aggregate_request.aggregations, catalog_id, request, "aggregate"
+            )
+
         aggregate_request.collections = collections_scope
         result = await self.aggregation_client.aggregate(
             aggregate_request=aggregate_request, request=request, **kwargs

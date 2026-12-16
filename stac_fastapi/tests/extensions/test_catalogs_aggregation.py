@@ -187,14 +187,18 @@ async def test_catalog_aggregate_empty_catalog_returns_no_aggregations(
         f"/catalogs/{catalog_id}/aggregate", params={"aggregations": "total_count"}
     )
     assert get_resp.status_code == 200
-    assert get_resp.json()["aggregations"] == []
+    assert get_resp.json()["aggregations"] == [
+        {"name": "total_count", "data_type": "integer", "value": None}
+    ]
     assert _self_path(get_resp) == f"/catalogs/{catalog_id}/aggregate"
 
     post_resp = await catalogs_app_client.post(
         f"/catalogs/{catalog_id}/aggregate", json={"aggregations": ["total_count"]}
     )
     assert post_resp.status_code == 200
-    assert post_resp.json()["aggregations"] == []
+    assert post_resp.json()["aggregations"] == [
+        {"name": "total_count", "data_type": "integer", "value": None}
+    ]
 
 
 @pytest.mark.asyncio
