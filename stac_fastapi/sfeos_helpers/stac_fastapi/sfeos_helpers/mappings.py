@@ -288,6 +288,54 @@ def _custom_aggregation_error(name: str, body: Any) -> str | None:
     return None
 
 
+def _custom_descriptor_error(name: str, config: dict[str, Any]) -> str | None:
+    """Return why a custom STAC aggregation descriptor is invalid."""
+    valid_data_types = {
+        "string",
+        "integer",
+        "numeric",
+        "boolean",
+        "datetime",
+        "frequency_distribution",
+    }
+
+    data_type = config.get("data_type")
+
+    if not isinstance(data_type, str) or data_type not in valid_data_types:
+        return f"invalid or missing data_type '{data_type}'"
+
+    frequency_type = config.get("frequency_distribution_data_type")
+
+    if data_type == "frequency_distribution":
+        valid_frequency_types = {
+            "string",
+            "integer",
+            "numeric",
+            "boolean",
+            "datetime",
+        }
+
+        if frequency_type not in valid_frequency_types:
+            return "invalid or missing frequency_distribution_data_type"
+
+    elif "frequency_distribution_data_type" in config:
+        return (
+            "frequency_distribution_data_type requires "
+            "data_type='frequency_distribution'"
+        )
+
+    if data_type == "frequency_distribution":
+        if not name.endswith("_frequency"):
+            return "frequency_distribution requires a name ending in '_frequency'"
+    elif name.endswith("_frequency"):
+        return (
+            "an aggregation ending in '_frequency' requires "
+            "data_type='frequency_distribution'"
+        )
+
+    return None
+
+
 def apply_custom_aggregations(
     aggregations: dict[str, dict[str, Any]], custom_json: str | None
 ) -> None:
@@ -312,12 +360,72 @@ def apply_custom_aggregations(
             "mapping aggregation names to aggregation bodies"
         )
         return
-    for name, body in custom.items():
+
+    for name, config in custom.items():
+        is_enriched = isinstance(config, dict) and "aggregation" in config
+        if is_enriched:
+            body = config["aggregation"]
+            error = _custom_descriptor_error(name, config)
+            if error:
+                logger.error(f"Ignoring custom aggregation '{name}': {error}")
+                continue
+        else:
+            body = config
         error = _custom_aggregation_error(name, body)
+
         if error:
             logger.error(f"Ignoring custom aggregation '{name}': {error}")
             continue
+
         aggregations[name] = body
+
+
+def get_custom_aggregation_descriptors() -> list[dict[str, Any]]:
+    """Return valid STAC descriptors for configured custom aggregations."""
+    custom_config = get_custom_config(
+        "STAC_FASTAPI_ES_CUSTOM_AGGREGATIONS",
+        "STAC_FASTAPI_ES_AGGREGATIONS_FILE",
+    )
+
+    if not custom_config:
+        return []
+
+    try:
+        custom = json.loads(custom_config)
+    except json.JSONDecodeError:
+        return []
+
+    if not isinstance(custom, dict):
+        return []
+
+    descriptors = []
+
+    for name, config in custom.items():
+        if not isinstance(config, dict) or "aggregation" not in config:
+            continue
+
+        body = config["aggregation"]
+        error = _custom_aggregation_error(name, body)
+
+        if error:
+            continue
+
+        if _custom_descriptor_error(name, config):
+            continue
+
+        descriptor = {
+            "name": name,
+            "data_type": config["data_type"],
+        }
+
+        if "frequency_distribution_data_type" in config:
+            descriptor["frequency_distribution_data_type"] = config[
+                "frequency_distribution_data_type"
+            ]
+
+        descriptors.append(descriptor)
+
+    return descriptors
 
 
 def load_custom_aggregations(

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Added
 
+- Custom aggregations configured through `STAC_FASTAPI_ES_CUSTOM_AGGREGATIONS` or `STAC_FASTAPI_ES_AGGREGATIONS_FILE` can now include STAC descriptors, allowing them to be advertised by the root `/aggregations` endpoint and executed through the root `/aggregate` endpoint. Collection-level endpoints still require explicit declarations in collection metadata. The original configuration format remains supported for backward compatibility. [#1108](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/pull/1108)
 - Tests covering `filter-lang=cql2-text` on `GET /collections/{collection_id}/items`, including translation to CQL2 JSON and end-to-end filtering. [#448](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/issues/448)
 - Unit tests for `ItemSerializer` and `CollectionSerializer`: link generation and resolution, `STAC_INDEX_ASSETS` `es_key` conversion in both directions, poly-hierarchy link permutations, stored generated-link filtering, and collection defaults. [#425](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/issues/425)
 

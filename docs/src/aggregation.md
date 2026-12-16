@@ -39,29 +39,105 @@ Available aggregations are:
 
 ### Adding aggregations through configuration
 
-The aggregations the server can run are defined in `AGGREGATION_MAPPING`. Additional ones can be declared without changing the code with two environment variables:
+The aggregations the server can run are defined in `AGGREGATION_MAPPING`.
+Additional aggregations can be configured without changing the code using
+one of the following environment variables:
 
-- `STAC_FASTAPI_ES_CUSTOM_AGGREGATIONS`: a JSON object mapping an aggregation name to an Elasticsearch/OpenSearch aggregation body.
-- `STAC_FASTAPI_ES_AGGREGATIONS_FILE`: path to a JSON file with the same content, used when the variable above is not set.
+- `STAC_FASTAPI_ES_CUSTOM_AGGREGATIONS`: a JSON object defining custom aggregations.
+- `STAC_FASTAPI_ES_AGGREGATIONS_FILE`: path to a JSON file containing the same configuration, used when the environment variable above is not set.
+
+#### Custom aggregations with STAC descriptors
+
+Custom aggregations can include a STAC descriptor alongside their
+Elasticsearch/OpenSearch definition.
 
 For example:
 
 ```json
 {
-  "asset_file_size_sum": {"sum": {"field": "assets.file:size"}},
-  "per_week_frequency": {"date_histogram": {"field": "properties.datetime", "calendar_interval": "week"}}
+  "asset_file_size_sum": {
+    "aggregation": {
+      "sum": {
+        "field": "assets.file:size"
+      }
+    },
+    "data_type": "integer"
+  },
+  "per_week_frequency": {
+    "aggregation": {
+      "date_histogram": {
+        "field": "properties.datetime",
+        "calendar_interval": "week"
+      }
+    },
+    "data_type": "frequency_distribution",
+    "frequency_distribution_data_type": "datetime"
+  }
 }
 ```
 
-Each custom aggregation must also be declared in the `aggregations` field of every collection that uses it. The two entries above would be declared as:
+The `aggregation` field contains the Elasticsearch/OpenSearch aggregation
+definition.
+
+The `data_type` and `frequency_distribution_data_type` fields describe
+the aggregation result according to the STAC Aggregation Extension.
+
+When a valid descriptor is provided:
+
+- The aggregation is added to `AGGREGATION_MAPPING`.
+- The aggregation is advertised by the root `/aggregations` endpoint.
+- The aggregation can be executed through the root `/aggregate` endpoint,
+  with or without a `collections` filter.
+
+Collection-level aggregation endpoints remain controlled by the
+collection's `aggregations` field.
+
+To expose a custom aggregation on a collection, it must still be declared
+in the collection metadata:
 
 ```json
 "aggregations": [
-  {"name": "asset_file_size_sum", "data_type": "integer"},
-  {"name": "per_week_frequency", "data_type": "frequency_distribution",
-   "frequency_distribution_data_type": "datetime"}
+  {
+    "name": "per_week_frequency",
+    "data_type": "frequency_distribution",
+    "frequency_distribution_data_type": "datetime"
+  }
 ]
 ```
+
+A collection that does not advertise this aggregation will not expose
+it through `/collections/{collection_id}/aggregations` or accept it through
+`/collections/{collection_id}/aggregate`.
+
+#### Backward compatibility
+
+The original configuration format remains supported.
+
+For example:
+
+```json
+{
+  "asset_file_size_sum": {
+    "sum": {
+      "field": "assets.file:size"
+    }
+  },
+  "per_week_frequency": {
+    "date_histogram": {
+      "field": "properties.datetime",
+      "calendar_interval": "week"
+    }
+  }
+}
+```
+
+These aggregations remain executable when advertised by a collection.
+
+However, without a STAC descriptor, they are not automatically
+advertised by the root `/aggregations` endpoint.
+
+To make an aggregation available at the root level independently of
+collection metadata, use the enriched configuration format.
 
 Rules:
 
@@ -69,7 +145,10 @@ Rules:
 - The response shape depends on the name. A name ending in `_frequency` is returned as buckets, so its type must be one of `terms`, `date_histogram`, `histogram`, `range`, `date_range`, `geohash_grid`, `geotile_grid` or `geohex_grid`. Any other name is returned as a single value, so its type must be one of `sum`, `avg`, `min`, `max`, `value_count` or `cardinality`.
 - A `date_histogram` sets exactly one of `calendar_interval` or `fixed_interval`. That interval applies unless the request sends `datetime_frequency_interval`, which then replaces it.
 - An entry with the name of a built-in aggregation replaces it.
-- The aggregation must be listed in the `aggregations` field of each collection that uses it, as shown above. The root `/aggregations` does not list it, and the root `/aggregate` accepts it only when `collections` names a collection that lists it.
+- Custom aggregations using the enriched format must provide a valid `data_type`. Aggregations with `data_type: "frequency_distribution"` must also provide `frequency_distribution_data_type`.
+- Aggregations whose names end in `_frequency` must use `data_type: "frequency_distribution"`. Other aggregation names must use a non-frequency data type.
+- Invalid enriched configurations are rejected entirely: neither the aggregation definition nor its STAC descriptor is registered.
+- Legacy configurations without descriptors remain supported and can be used through collection-level endpoints when advertised by the collection.  
 - The definitions come from the server configuration, never from a request. They can use any feature the backend supports, including scripts, so only trusted operators should set them. The configuration is loaded once at startup; changing it requires a restart.
 - A `min` or `max` on a date field is converted to a date value only when the aggregation is declared with `data_type: "datetime"` in the collection's `aggregations` configuration.
 - Keyed buckets (`"keyed": true`) are not supported. Such aggregation entries are ignored and an error is logged during configuration loading.
