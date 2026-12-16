@@ -29,6 +29,11 @@ from stac_fastapi.types.rfc3339 import DateTimeType
 from .format import frequency_agg, metric_agg
 
 
+def merge_aggregation_descriptors(base: list[dict], custom: list[dict]) -> list[dict]:
+    """Merge aggregation descriptors, allowing custom entries to override built-ins."""
+    return list({agg["name"]: agg for agg in base + custom}.values())
+
+
 @attr.s
 class EsAsyncBaseAggregationClient(AsyncBaseAggregationClient):
     """Defines a pattern for implementing the STAC aggregation extension with Elasticsearch/OpenSearch."""
@@ -124,11 +129,9 @@ class EsAsyncBaseAggregationClient(AsyncBaseAggregationClient):
         ]
     )
 
-    ALL_AGGREGATIONS = list(
-        {
-            agg["name"]: agg
-            for agg in (ALL_AGGREGATIONS + get_custom_aggregation_descriptors())
-        }.values()
+    ALL_AGGREGATIONS = merge_aggregation_descriptors(
+        ALL_AGGREGATIONS,
+        get_custom_aggregation_descriptors(),
     )
 
     # Supported datetime intervals

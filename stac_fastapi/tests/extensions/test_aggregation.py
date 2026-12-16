@@ -853,19 +853,15 @@ def test_root_advertises_every_mapped_aggregation():
 
 
 def test_custom_descriptors_populate_all_aggregations(monkeypatch):
-    """Test that configured descriptors populate the root registry."""
-    import importlib
-
-    from stac_fastapi.sfeos_helpers.aggregation import client
+    """Test that custom descriptors are merged into the root registry."""
+    from stac_fastapi.sfeos_helpers.aggregation.client import (
+        merge_aggregation_descriptors,
+    )
+    from stac_fastapi.sfeos_helpers.mappings import get_custom_aggregation_descriptors
 
     config = {
         "custom_collection_frequency": {
-            "aggregation": {
-                "terms": {
-                    "field": "collection",
-                    "size": 100,
-                }
-            },
+            "aggregation": {"terms": {"field": "collection", "size": 100}},
             "data_type": "frequency_distribution",
             "frequency_distribution_data_type": "string",
         }
@@ -876,25 +872,41 @@ def test_custom_descriptors_populate_all_aggregations(monkeypatch):
         json.dumps(config),
     )
 
-    try:
-        importlib.reload(client)
+    base = [
+        {"name": "total_count", "data_type": "integer"},
+        {"name": "datetime_max", "data_type": "datetime"},
+    ]
 
-        descriptors = {
-            agg["name"]: agg
-            for agg in client.EsAsyncBaseAggregationClient.ALL_AGGREGATIONS
-        }
+    custom = get_custom_aggregation_descriptors()
+    result = merge_aggregation_descriptors(base, custom)
 
-        assert descriptors["custom_collection_frequency"] == {
-            "name": "custom_collection_frequency",
-            "data_type": "frequency_distribution",
-            "frequency_distribution_data_type": "string",
-        }
-    finally:
-        monkeypatch.delenv(
-            "STAC_FASTAPI_ES_CUSTOM_AGGREGATIONS",
-            raising=False,
-        )
-        importlib.reload(client)
+    names = [agg["name"] for agg in result]
+
+    assert names == [
+        "total_count",
+        "datetime_max",
+        "custom_collection_frequency",
+    ]
+
+    assert result[-1] == {
+        "name": "custom_collection_frequency",
+        "data_type": "frequency_distribution",
+        "frequency_distribution_data_type": "string",
+    }
+
+    # Existing descriptors can be overridden without duplication.
+    override = [{"name": "total_count", "data_type": "numeric"}]
+
+    merged = merge_aggregation_descriptors(result, override)
+
+    assert len(merged) == len(result)
+    assert (
+        next(agg for agg in merged if agg["name"] == "total_count")["data_type"]
+        == "numeric"
+    )
+
+    # The original registry remains unchanged.
+    assert base[0]["data_type"] == "integer"
 
 
 @pytest.mark.asyncio
@@ -902,10 +914,6 @@ async def test_enriched_custom_aggregation_available_at_root(
     app, app_client, ctx, monkeypatch
 ):
     """An enriched custom aggregation is advertised and executable at root."""
-    from stac_fastapi.sfeos_helpers.aggregation.client import (
-        EsAsyncBaseAggregationClient,
-    )
-
     name = "custom_collection_frequency"
 
     descriptor = {
@@ -935,6 +943,10 @@ async def test_enriched_custom_aggregation_available_at_root(
     )
 
     # Simulate the descriptor loaded into the catalog registry.
+    from stac_fastapi.sfeos_helpers.aggregation.client import (
+        EsAsyncBaseAggregationClient,
+    )
+
     monkeypatch.setattr(
         EsAsyncBaseAggregationClient,
         "ALL_AGGREGATIONS",
