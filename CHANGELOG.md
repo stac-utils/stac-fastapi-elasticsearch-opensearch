@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ### Fixed
 
+- Items queued with `ENABLE_REDIS_QUEUE` while the worker removed the last item of the same collection no longer lose their payload. The queue length check and the cleanup were two separate Redis transactions; they are now one Lua script. [#1061](https://github.com/stac-utils/stac-fastapi-elasticsearch-opensearch/issues/1061)
 - Catalog responses no longer re-emit stored structural links — `CatalogSerializer` dropped no stored links, so `self`/`root`/`parent`/`child`/`children`/`canonical`/`duplicate` harvested from a generated response and written back round-tripped as duplicates alongside the poly-hierarchy links generated from `parent_ids`, survived unlinks as stale claims, and bypassed `HIDE_ALTERNATE_PARENTS`. Stored `related` links are kept only when they resolve outside this API (same dual-use policy as collections). `GET /catalogs/{catalog_id}` now applies the same shared predicate — previously it dropped *all* stored `related` (losing legitimate external links such as DOIs) while keeping `canonical`/`duplicate`.
 
 ## [v8.7.0] - 2026-12-11
