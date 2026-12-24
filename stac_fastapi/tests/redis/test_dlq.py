@@ -440,6 +440,26 @@ async def test_concurrent_mark_no_ghosts(queue_manager):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("remove", ["mark_items_processed", "remove_item"])
+async def test_item_queued_while_last_one_is_removed_is_kept(queue_manager, remove):
+    # The new item reaches Redis while the queue is being emptied
+    col = "col-refill"
+    for _ in range(20):
+        old, new = _valid_item(col), _valid_item(col)
+        await queue_manager.queue_items(col, [old])
+
+        if remove == "mark_items_processed":
+            removal = queue_manager.mark_items_processed(col, [old["id"]])
+        else:
+            removal = queue_manager.remove_item(col, old["id"])
+        await asyncio.gather(removal, queue_manager.queue_items(col, [new]))
+
+        assert await queue_manager.get_pending_items(col) == [new]
+        assert col in await queue_manager.get_pending_collections()
+        await queue_manager.remove_item(col, new["id"])
+
+
+@pytest.mark.asyncio
 async def test_concurrent_remove_no_ghosts(queue_manager):
     col = "col-conc-rem"
     items = [_valid_item(col) for _ in range(10)]

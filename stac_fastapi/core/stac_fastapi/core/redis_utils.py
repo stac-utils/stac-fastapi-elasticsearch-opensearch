@@ -345,6 +345,25 @@ class ItemQueueSettings(BaseSettings):
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
 
+# The emptiness check and the cleanup must be one step: an item queued between them
+# would lose its payload. KEYS: zset, data, deferred, collections. ARGV: collection ID,
+# then the item IDs, removed one at a time because Lua limits how many it can unpack.
+_REMOVE_ITEMS_SCRIPT = """
+local removed = 0
+for i = 2, #ARGV do
+    removed = removed + redis.call('ZREM', KEYS[1], ARGV[i])
+    redis.call('HDEL', KEYS[2], ARGV[i])
+    redis.call('HDEL', KEYS[3], ARGV[i])
+end
+local remaining = redis.call('ZCARD', KEYS[1])
+if remaining == 0 then
+    redis.call('SREM', KEYS[4], ARGV[1])
+    redis.call('DEL', KEYS[2], KEYS[3])
+end
+return {removed, remaining}
+"""
+
+
 class AsyncRedisQueueManager:
     """Asynchronous Redis queue manager.
 
@@ -596,6 +615,26 @@ class AsyncRedisQueueManager:
         """Get number of items in the queue."""
         return await self.redis.zcard(self._get_zset_key(collection_id))
 
+    async def _remove_items(
+        self, collection_id: str, item_ids: list[str]
+    ) -> tuple[int, int]:
+        """Remove items, and the collection's bookkeeping if none are left.
+
+        Returns:
+            The number of items removed and the number still queued.
+        """
+        removed, remaining = await self.redis.eval(
+            _REMOVE_ITEMS_SCRIPT,
+            4,
+            self._get_zset_key(collection_id),
+            self._get_data_key(collection_id),
+            self._get_deferred_key(collection_id),
+            self._get_collections_set_key(),
+            collection_id,
+            *item_ids,
+        )
+        return removed, remaining
+
     async def mark_items_processed(
         self, collection_id: str, item_ids: list[str]
     ) -> int:
@@ -611,26 +650,7 @@ class AsyncRedisQueueManager:
         if not item_ids:
             return await self.get_queue_length(collection_id)
 
-        zset_key = self._get_zset_key(collection_id)
-        data_key = self._get_data_key(collection_id)
-
-        deferred_key = self._get_deferred_key(collection_id)
-
-        pipe: Pipeline = self.redis.pipeline(transaction=True)
-        pipe.zrem(zset_key, *item_ids)
-        pipe.hdel(data_key, *item_ids)
-        pipe.zcard(zset_key)
-        pipe.hdel(deferred_key, *item_ids)
-        results = await pipe.execute()
-
-        remaining = results[2]
-
-        if remaining == 0:
-            pipe = self.redis.pipeline(transaction=True)
-            pipe.srem(self._get_collections_set_key(), collection_id)
-            pipe.delete(data_key, deferred_key)
-            await pipe.execute()
-
+        _, remaining = await self._remove_items(collection_id, item_ids)
         return remaining
 
     async def remove_item(self, collection_id: str, item_id: str) -> bool:
@@ -643,26 +663,7 @@ class AsyncRedisQueueManager:
         Returns:
             bool: True if item was removed, False if it didn't exist.
         """
-        zset_key = self._get_zset_key(collection_id)
-        data_key = self._get_data_key(collection_id)
-
-        deferred_key = self._get_deferred_key(collection_id)
-
-        pipe: Pipeline = self.redis.pipeline(transaction=True)
-        pipe.zrem(zset_key, item_id)
-        pipe.hdel(data_key, item_id)
-        pipe.zcard(zset_key)
-        pipe.hdel(deferred_key, item_id)
-        results = await pipe.execute()
-
-        removed = results[0]
-
-        if results[2] == 0:
-            pipe = self.redis.pipeline(transaction=True)
-            pipe.srem(self._get_collections_set_key(), collection_id)
-            pipe.delete(data_key, deferred_key)
-            await pipe.execute()
-
+        removed, _ = await self._remove_items(collection_id, [item_id])
         return removed > 0
 
     def _get_failed_set_key(self, collection_id: str) -> str:
